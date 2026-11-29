@@ -586,7 +586,14 @@ class _StreamCardState extends ConsumerState<_StreamCard> {
                     ),
                   if (widget.canDelete)
                     MenuItemButton(
-                      leadingIcon: const Icon(Icons.delete_outline_rounded),
+                      key: const ValueKey('delete-stream'),
+                      leadingIcon: Icon(
+                        Icons.delete_outline_rounded,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      style: MenuItemButton.styleFrom(
+                        foregroundColor: Theme.of(context).colorScheme.error,
+                      ),
                       onPressed: widget.onDelete,
                       child: const Text('Delete stream'),
                     ),

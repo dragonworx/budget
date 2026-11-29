@@ -5,7 +5,7 @@ import '../../data/api_client.dart';
 import '../../data/models.dart';
 import '../../state/providers.dart';
 
-/// Body copy for the Reset Stream confirm. [transferCount] of the
+/// Body copy for the Empty Stream confirm. [transferCount] of the
 /// [transactionCount] transactions are transfers whose other side will
 /// be deleted too.
 String resetStreamMessage({
@@ -45,7 +45,7 @@ Future<bool> showResetStreamDialog(
       final theme = Theme.of(context);
       return AlertDialog(
         key: const ValueKey('reset-stream-dialog'),
-        title: const Text('Reset Stream?'),
+        title: const Text('Empty stream?'),
         content: Text(
           resetStreamMessage(
             streamName: streamName,
@@ -66,7 +66,7 @@ Future<bool> showResetStreamDialog(
               foregroundColor: theme.colorScheme.onError,
             ),
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Reset'),
+            child: const Text('Empty'),
           ),
         ],
       );
@@ -75,13 +75,13 @@ Future<bool> showResetStreamDialog(
   return result ?? false;
 }
 
-/// Tells the user this stream has nothing to reset.
+/// Tells the user this stream has nothing to empty.
 Future<void> showNoTransactionsToDelete(BuildContext context) {
   return showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
       key: const ValueKey('reset-stream-empty-dialog'),
-      title: const Text('Reset Stream'),
+      title: const Text('Empty Stream'),
       content: const Text('No transactions to delete'),
       actions: [
         TextButton(
@@ -94,29 +94,26 @@ Future<void> showNoTransactionsToDelete(BuildContext context) {
   );
 }
 
-/// The destructive menu row used on the Home card and in the timeline
+/// The Empty Stream menu row used on the Home card and in the timeline
 /// More menu. [enabled] is false when the stream has no transactions.
+/// Uses [Icons.delete_sweep_rounded] so it stays distinct from Delete
+/// stream, which keeps the trash icon and the danger colour.
 MenuItemButton resetStreamMenuItem({
   Key? key,
   required BuildContext context,
   required bool enabled,
   required VoidCallback onPressed,
 }) {
-  final error = Theme.of(context).colorScheme.error;
   return MenuItemButton(
     key: key,
-    leadingIcon: Icon(
-      Icons.delete_outline_rounded,
-      color: enabled ? error : null,
-    ),
-    style: MenuItemButton.styleFrom(foregroundColor: error),
+    leadingIcon: const Icon(Icons.delete_sweep_rounded),
     onPressed: enabled ? onPressed : null,
-    child: Text(enabled ? 'Reset Stream' : 'No transactions to delete'),
+    child: Text(enabled ? 'Empty Stream' : 'No transactions to delete'),
   );
 }
 
-/// Loads the stream's transactions if needed, confirms, then resets.
-/// Returns whether the reset ran.
+/// Loads the stream's transactions if needed, confirms, then empties
+/// the stream. Returns whether the empty ran.
 Future<bool> confirmAndResetStream(
   BuildContext context,
   WidgetRef ref, {

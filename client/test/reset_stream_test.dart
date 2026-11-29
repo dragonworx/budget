@@ -1,6 +1,7 @@
-// Reset Stream: a destructive item on the Home card menu and in the
-// timeline More menu. It confirms with the transaction count, then
-// deletes every transaction and keeps the stream.
+// Empty Stream: a menu item on the Home card and in the timeline
+// More menu. It confirms with the transaction count, then deletes
+// every transaction and keeps the stream. Delete stream is the
+// danger-styled item.
 import 'package:budget_client/app.dart';
 import 'package:budget_client/data/api_client.dart';
 import 'package:budget_client/data/models.dart';
@@ -129,7 +130,7 @@ void main() {
     );
   });
 
-  testWidgets('Cancel leaves the transactions; Reset calls the server', (
+  testWidgets('Cancel leaves the transactions; Empty calls the server', (
     tester,
   ) async {
     final streams = _Streams([testStream('a1', 'QA Reset')]);
@@ -159,15 +160,27 @@ void main() {
     // BudgetApp starts at / ; with lastStreamId null it should stay.
     await tester.tap(find.byTooltip('Stream actions').first);
     await tester.pumpAndSettle();
-    expect(find.text('Reset Stream'), findsOneWidget);
+    expect(find.text('Empty Stream'), findsOneWidget);
     final item = tester.widget<MenuItemButton>(
       find.byKey(const ValueKey('reset-stream')),
     );
     expect(item.onPressed, isNotNull);
+    expect((item.leadingIcon as Icon).icon, Icons.delete_sweep_rounded);
+    expect((item.leadingIcon as Icon).color, isNull);
+    final error = Theme.of(
+      tester.element(find.byKey(const ValueKey('reset-stream'))),
+    ).colorScheme.error;
+    final del = tester.widget<MenuItemButton>(
+      find.byKey(const ValueKey('delete-stream')),
+    );
+    expect((del.leadingIcon as Icon).icon, Icons.delete_outline_rounded);
+    expect((del.leadingIcon as Icon).color, error);
+    expect(del.style?.foregroundColor?.resolve({}), error);
     await tester.tap(find.byKey(const ValueKey('reset-stream')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reset-stream-dialog')), findsOneWidget);
-    expect(find.text('Reset Stream?'), findsOneWidget);
+    expect(find.text('Empty stream?'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Empty'), findsOneWidget);
     expect(
       find.textContaining('all 2 transactions in “QA Reset”'),
       findsOneWidget,
@@ -203,13 +216,14 @@ void main() {
       find.byKey(const ValueKey('reset-stream-empty-dialog')),
       findsOneWidget,
     );
+    expect(find.text('Empty Stream'), findsOneWidget);
     expect(find.text('No transactions to delete'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('reset-stream-empty-close')));
     await tester.pumpAndSettle();
     expect(streams.resets, isEmpty);
   });
 
-  testWidgets('a viewer does not see Reset Stream', (tester) async {
+  testWidgets('a viewer does not see Empty Stream', (tester) async {
     final streams = _Streams([
       testStream('mine', 'Mine'),
       testStream('shared', 'Shared', shared: true, role: Role.viewer),
@@ -227,7 +241,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('stream-categories')), findsOneWidget);
     expect(find.byKey(const ValueKey('reset-stream')), findsNothing);
-    expect(find.text('Reset Stream'), findsNothing);
+    expect(find.text('Empty Stream'), findsNothing);
     await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('stream-actions-mine')));
@@ -235,7 +249,7 @@ void main() {
     expect(find.byKey(const ValueKey('reset-stream')), findsOneWidget);
   });
 
-  testWidgets('the timeline More menu has Reset Stream, disabled when empty', (
+  testWidgets('the timeline More menu has Empty Stream, disabled when empty', (
     tester,
   ) async {
     final stream = testStream('a1', 'QA Reset');
@@ -256,7 +270,7 @@ void main() {
       find.byKey(const ValueKey('more-reset-stream')),
     );
     expect(item.onPressed, isNotNull);
-    expect(find.text('Reset Stream'), findsOneWidget);
+    expect(find.text('Empty Stream'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('more-reset-stream')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reset-stream-dialog')), findsOneWidget);
