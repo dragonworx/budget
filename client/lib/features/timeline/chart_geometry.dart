@@ -393,7 +393,7 @@ int moneyDigitsForSpan(double min, double max) {
   return 0;
 }
 
-enum AxisLane { year, month, week, day }
+enum AxisLane { year, financialYear, quarter, month, week, day }
 
 class AxisSegment {
   const AxisSegment({
@@ -410,7 +410,8 @@ class AxisSegment {
   final DateTime end;
   final AxisLane lane;
 
-  /// Month 1–12, week palette index, or weekday 1–7.
+  /// Month 1–12, financial-year 0/1, quarter 1–4, week palette index,
+  /// or weekday 1–7.
   final int colorIndex;
 }
 
@@ -466,6 +467,122 @@ int yearLabelEvery(double plotWidth, double visibleDays) =>
 /// Whether months are too narrow to label, so the top lane shows years.
 bool useYearLane(double plotWidth, double visibleDays) =>
     plotWidth / math.max(visibleDays, 0.001) * 30.44 < 34;
+
+/// Australian financial year of [date]: 1 July to 30 June, numbered by the
+/// calendar year in which it ends. 1 Jul 2026–30 Jun 2027 is FY27.
+int financialYearOf(DateTime date) =>
+    date.month >= 7 ? date.year + 1 : date.year;
+
+/// 1 July at the start of [fy] (FY27 starts 1 Jul 2026).
+DateTime financialYearStart(int fy) => DateTime(fy - 1, 7, 1);
+
+/// 1 July at the start of the Australian financial year containing [date].
+DateTime startOfFinancialYear(DateTime date) =>
+    financialYearStart(financialYearOf(date));
+
+/// Australian financial quarter of [date]: Q1 Jul–Sep, Q2 Oct–Dec,
+/// Q3 Jan–Mar, Q4 Apr–Jun.
+int financialQuarterOf(DateTime date) {
+  return switch (date.month) {
+    7 || 8 || 9 => 1,
+    10 || 11 || 12 => 2,
+    1 || 2 || 3 => 3,
+    _ => 4,
+  };
+}
+
+/// First day of the Australian financial quarter containing [date].
+DateTime startOfFinancialQuarter(DateTime date) {
+  final m = date.month;
+  if (m >= 7 && m <= 9) return DateTime(date.year, 7, 1);
+  if (m >= 10) return DateTime(date.year, 10, 1);
+  if (m <= 3) return DateTime(date.year, 1, 1);
+  return DateTime(date.year, 4, 1);
+}
+
+/// Two-digit "FY27" label for [fy].
+String financialYearLabel(int fy) =>
+    'FY${(fy % 100).toString().padLeft(2, '0')}';
+
+/// "End FY26" for the financial year that finishes on the 30 June before
+/// the next FY begins.
+String financialYearEndLabel(int fy) => 'End ${financialYearLabel(fy)}';
+
+/// Split labels either side of a 1 July FY boundary, where [startingFy]
+/// is the year that begins on that date. A side is blank when its text
+/// (plus [pad]) does not fit in the space on that side of the marker.
+({String left, String right}) fyBoundaryLabels({
+  required int startingFy,
+  required double leftSpace,
+  required double rightSpace,
+  required double Function(String text) measure,
+  double pad = 4,
+}) {
+  final left = financialYearEndLabel(startingFy - 1);
+  final right = financialYearLabel(startingFy);
+  return (
+    left: measure(left) + pad <= leftSpace ? left : '',
+    right: measure(right) + pad <= rightSpace ? right : '',
+  );
+}
+
+/// Quarter row label: "Q1"–"Q4" when it fits, otherwise blank.
+String financialQuarterLabel(
+  int quarter,
+  double width, {
+  double Function(String text)? measure,
+}) {
+  if (quarter < 1 || quarter > 4) return '';
+  final label = 'Q$quarter';
+  final fits = measure ?? (String t) => t.length * 8.5;
+  return fits(label) <= width ? label : '';
+}
+
+/// Australian financial years overlapping the view. [AxisSegment.colorIndex]
+/// alternates 0/1 so neighbouring years are distinguishable.
+List<AxisSegment> financialYearSegments(DateTime viewStart, DateTime viewEnd) {
+  if (!viewStart.isBefore(viewEnd)) return const [];
+  var cursor = startOfFinancialYear(viewStart);
+  final out = <AxisSegment>[];
+  while (cursor.isBefore(viewEnd) && out.length < 400) {
+    final fy = financialYearOf(cursor);
+    final next = financialYearStart(fy + 1);
+    out.add(
+      AxisSegment(
+        start: cursor,
+        end: next,
+        lane: AxisLane.financialYear,
+        colorIndex: fy.isEven ? 0 : 1,
+      ),
+    );
+    cursor = next;
+  }
+  return out;
+}
+
+/// Australian financial quarters overlapping the view.
+/// [AxisSegment.colorIndex] is the quarter number 1–4.
+List<AxisSegment> financialQuarterSegments(
+  DateTime viewStart,
+  DateTime viewEnd,
+) {
+  if (!viewStart.isBefore(viewEnd)) return const [];
+  var cursor = startOfFinancialQuarter(viewStart);
+  final out = <AxisSegment>[];
+  while (cursor.isBefore(viewEnd) && out.length < 800) {
+    final next = DateTime(cursor.year, cursor.month + 3);
+    out.add(
+      AxisSegment(
+        start: cursor,
+        end: next,
+        lane: AxisLane.quarter,
+        colorIndex: financialQuarterOf(cursor),
+      ),
+    );
+    cursor = next;
+  }
+  return out;
+}
 
 List<AxisSegment> weekSegments(DateTime viewStart, DateTime viewEnd) {
   if (!viewStart.isBefore(viewEnd)) return const [];
