@@ -1,7 +1,8 @@
 // Regression: every date-axis label is painted inside its own row (Year,
-// Month, Week, Day) at every zoom and viewport width, clear of the row-name
-// chip, never overlapping a neighbour, and the Week row only ever shows the
-// ISO week number ("Week 42" / "W42"), never a date or bare day numeral.
+// FY, Qtr, Month, Week, Day) at every zoom and viewport width, clear of the
+// row-name chip, never overlapping a neighbour, and the Week row only ever
+// shows the ISO week number ("Week 42" / "W42"), never a date or bare day
+// numeral.
 import 'package:budget_client/data/models.dart';
 import 'package:budget_client/features/timeline/balance_chart.dart';
 import 'package:decimal/decimal.dart';
@@ -84,6 +85,8 @@ void main() {
           final layout = ChartLayout.of(size, days);
           final bands = {
             'Year': layout.yearBand,
+            'FY': layout.fyBand,
+            'Qtr': layout.quarterBand,
             'Month': layout.monthBand,
             'Week': layout.weekBand!,
             'Day': layout.dayBand!,
@@ -149,7 +152,7 @@ void main() {
       }
     }
     // The sweep actually exercised every row.
-    for (final row in const ['Year', 'Month', 'Week', 'Day']) {
+    for (final row in const ['Year', 'FY', 'Qtr', 'Month', 'Week', 'Day']) {
       expect(seen[row] ?? 0, greaterThan(0), reason: row);
     }
   });

@@ -5,18 +5,23 @@ import 'package:budget_client/features/timeline/balance_chart.dart';
 import 'package:budget_client/features/timeline/chart_geometry.dart';
 
 void main() {
-  test('footer always has year, month, week, day rows in order', () {
-    for (final size in const [Size(390, 600), Size(1440, 700)]) {
-      for (final days in const [1.0, 31.0, 91.0, 365.0, 3650.0]) {
-        final l = ChartLayout.of(size, days);
-        expect(l.yearBand.top, l.plot.bottom);
-        expect(l.monthBand.top, l.yearBand.bottom);
-        expect(l.weekBand!.top, l.monthBand.bottom);
-        expect(l.dayBand!.top, l.weekBand!.bottom);
-        expect(l.dayBand!.bottom, closeTo(size.height, 0.01));
+  test(
+    'footer always has year, FY, quarter, month, week, day rows in order',
+    () {
+      for (final size in const [Size(390, 600), Size(1440, 700)]) {
+        for (final days in const [1.0, 31.0, 91.0, 365.0, 3650.0]) {
+          final l = ChartLayout.of(size, days);
+          expect(l.yearBand.top, l.plot.bottom);
+          expect(l.fyBand.top, l.yearBand.bottom);
+          expect(l.quarterBand.top, l.fyBand.bottom);
+          expect(l.monthBand.top, l.quarterBand.bottom);
+          expect(l.weekBand!.top, l.monthBand.bottom);
+          expect(l.dayBand!.top, l.weekBand!.bottom);
+          expect(l.dayBand!.bottom, closeTo(size.height, 0.01));
+        }
       }
-    }
-  });
+    },
+  );
   test('year labels shorten then blank', () {
     expect(yearLabel(2026, 80), '2026');
     expect(yearLabel(2026, 24), '\u201926');

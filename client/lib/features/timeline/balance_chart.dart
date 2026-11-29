@@ -187,7 +187,7 @@ typedef _LabelHit = ({Rect rect, Offset dot});
 typedef _LabelLine = ({String? name, String? more});
 
 /// Test hook: every date-axis label as painted, with its row name
-/// ("Year", "Month", "Week", "Day") and the rect its text occupies.
+/// ("Year", "FY", "Qtr", "Month", "Week", "Day") and the rect its text occupies.
 @visibleForTesting
 void Function(String row, String text, Rect rect)? debugAxisLabel;
 
@@ -5287,6 +5287,8 @@ class ChartLayout {
     required this.size,
     required this.plot,
     required this.yearBand,
+    required this.fyBand,
+    required this.quarterBand,
     required this.monthBand,
     required this.weekBand,
     required this.dayBand,
@@ -5298,9 +5300,11 @@ class ChartLayout {
 
   final Rect plot;
 
-  /// Footer rows, top to bottom: year, month, week, day. All four always
-  /// show; segments too narrow for a label stay blank.
+  /// Footer rows, top to bottom: year, FY, quarter, month, week, day.
+  /// All six always show; segments too narrow for a label stay blank.
   final Rect yearBand;
+  final Rect fyBand;
+  final Rect quarterBand;
   final Rect monthBand;
   final Rect? weekBand;
   final Rect? dayBand;
@@ -5335,10 +5339,12 @@ class ChartLayout {
     final showWeekLane = dayPx * 7 >= 14;
     final phone = size.width < 600;
     final yearH = phone ? 17.0 : 18.0;
+    final fyH = yearH;
+    final quarterH = yearH;
     final monthH = phone ? 19.0 : 20.0;
     final weekH = phone ? 17.0 : 18.0;
     final dayH = showDayText ? dayLaneLabelHeight : 14.0;
-    final axisH = yearH + monthH + weekH + dayH;
+    final axisH = yearH + fyH + quarterH + monthH + weekH + dayH;
     final plot = Rect.fromLTWH(
       gutter,
       top,
@@ -5348,6 +5354,10 @@ class ChartLayout {
     var y = plot.bottom;
     final yearBand = Rect.fromLTWH(plot.left, y, plot.width, yearH);
     y += yearH;
+    final fyBand = Rect.fromLTWH(plot.left, y, plot.width, fyH);
+    y += fyH;
+    final quarterBand = Rect.fromLTWH(plot.left, y, plot.width, quarterH);
+    y += quarterH;
     final monthBand = Rect.fromLTWH(plot.left, y, plot.width, monthH);
     y += monthH;
     final weekBand = Rect.fromLTWH(plot.left, y, plot.width, weekH);
@@ -5357,6 +5367,8 @@ class ChartLayout {
       size: size,
       plot: plot,
       yearBand: yearBand,
+      fyBand: fyBand,
+      quarterBand: quarterBand,
       monthBand: monthBand,
       weekBand: weekBand,
       dayBand: dayBand,
@@ -5433,6 +5445,20 @@ const _gridColor = Color(0xFF243040);
 
 Color _yearColor(int index) =>
     index.isEven ? const Color(0xFF24476B) : const Color(0xFF1D5A55);
+
+/// Alternating FY lane fills: plum / olive, distinct from the year pair.
+Color _fyColor(int index) =>
+    index.isEven ? const Color(0xFF4A2F58) : const Color(0xFF3E4A24);
+
+/// Quarter lane fills Q1–Q4, muted and white-text readable.
+const _quarterColors = <Color>[
+  Color(0xFF2A4A62),
+  Color(0xFF3A4A2C),
+  Color(0xFF5A3E28),
+  Color(0xFF4A2E42),
+];
+
+Color _quarterColor(int quarter) => _quarterColors[(quarter - 1).clamp(0, 3)];
 
 Color _monthColor(int month) => _monthColors[(month - 1).clamp(0, 11)];
 
@@ -5626,6 +5652,14 @@ class _BalanceChartPainter extends CustomPainter {
           _monthColor(segment.colorIndex).withValues(alpha: 0.10),
           _plotBg,
         ),
+        AxisLane.financialYear => Color.alphaBlend(
+          _fyColor(segment.colorIndex).withValues(alpha: 0.10),
+          _plotBg,
+        ),
+        AxisLane.quarter => Color.alphaBlend(
+          _quarterColor(segment.colorIndex).withValues(alpha: 0.10),
+          _plotBg,
+        ),
       };
       _fillSegment(
         canvas,
@@ -5678,6 +5712,20 @@ class _BalanceChartPainter extends CustomPainter {
         monthPaint,
       );
     }
+    // FY boundaries (1 July) sit on a month line; redraw them in a
+    // distinct muted gold so the financial-year change is visible.
+    final fyPaint = Paint()
+      ..color = const Color(0xFF8B7355)
+      ..strokeWidth = 1.4;
+    for (final segment in financialYearSegments(viewStart, viewEnd)) {
+      final x = layout.xOf(segment.start, viewStart, visibleDays);
+      if (x <= layout.plot.left + 0.5 || x >= layout.plot.right) continue;
+      canvas.drawLine(
+        Offset(x, layout.plot.top),
+        Offset(x, layout.plot.bottom),
+        fyPaint,
+      );
+    }
     if (!layout.showWeekLane) return;
     final weekPaint = Paint()
       ..color = const Color(0xFF222C38)
@@ -5709,6 +5757,35 @@ class _BalanceChartPainter extends CustomPainter {
       (segment) => _yearColor(segment.colorIndex),
       Colors.white,
       'Year',
+    );
+    _paintLane(
+      canvas,
+      layout,
+      layout.fyBand,
+      financialYearSegments(viewStart, viewEnd),
+      viewEnd,
+      // Boundary labels are drawn separately so "End FY26" sits left of
+      // 1 July and "FY27" sits right, instead of a centred band label.
+      (segment, width) => '',
+      (segment) => _fyColor(segment.colorIndex),
+      Colors.white,
+      'FY',
+    );
+    _paintFyBoundaryLabels(canvas, layout, viewEnd);
+    _paintLane(
+      canvas,
+      layout,
+      layout.quarterBand,
+      financialQuarterSegments(viewStart, viewEnd),
+      viewEnd,
+      (segment, width) => financialQuarterLabel(
+        segment.colorIndex,
+        width - 4,
+        measure: (t) => _laneTextWidth(t),
+      ),
+      (segment) => _quarterColor(segment.colorIndex),
+      Colors.white,
+      'Qtr',
     );
     _paintLane(
       canvas,
@@ -5834,6 +5911,122 @@ class _BalanceChartPainter extends CustomPainter {
           debugAxisLabel?.call('Day', p.plainText, at & p.size);
         }
         y += p.height;
+      }
+    }
+    canvas.restore();
+  }
+
+  /// "End FY26" left of each 1 July marker and "FY27" to its right.
+  /// When the marker is off-screen, the visible part of the FY band gets
+  /// a centred "FY27" so the year is still named. Labels hide when they
+  /// would leave the open part of the row, collide, or not fit.
+  void _paintFyBoundaryLabels(
+    Canvas canvas,
+    ChartLayout layout,
+    DateTime viewEnd,
+  ) {
+    final band = layout.fyBand;
+    final nameW = _laneNameWidth(layout);
+    final openLeft = band.left + nameW;
+    if (openLeft >= band.right) return;
+    final style = laneStyle.copyWith(color: Colors.white, height: 1.05);
+    const pad = 4.0;
+    canvas.save();
+    canvas.clipRect(band);
+    final segments = financialYearSegments(viewStart, viewEnd);
+    var occupiedRight = openLeft;
+    final labelled = <int>{};
+    for (final segment in segments) {
+      final fy = financialYearOf(segment.start);
+      final x = layout.xOf(segment.start, viewStart, visibleDays);
+      final markerInView = x >= openLeft && x <= band.right;
+      if (markerInView) {
+        // Each label must fit inside its own FY band, not the rest of
+        // the viewport — otherwise "FY27" would still show when a year
+        // is only a few pixels wide.
+        final prevX = layout.xOf(
+          financialYearStart(fy - 1),
+          viewStart,
+          visibleDays,
+        );
+        final nextX = layout.xOf(segment.end, viewStart, visibleDays);
+        final leftSpace =
+            x - pad - math.max(occupiedRight, math.max(openLeft, prevX));
+        final rightSpace = math.min(band.right, nextX) - (x + pad);
+        final labels = fyBoundaryLabels(
+          startingFy: fy,
+          leftSpace: leftSpace,
+          rightSpace: rightSpace,
+          measure: _laneTextWidth,
+          pad: 0,
+        );
+        if (labels.left.isNotEmpty) {
+          final painter = _axisText.get(
+            labels.left,
+            style,
+            scaler: textScaler,
+            maxLines: 1,
+          );
+          final left = x - pad - painter.width;
+          final top = band.center.dy - painter.height / 2;
+          final rect = Offset(left, top) & painter.size;
+          if (rect.left >= openLeft - 0.5 &&
+              rect.right <= x + 0.5 &&
+              rect.left >= occupiedRight - 0.5) {
+            painter.paint(canvas, Offset(left, top));
+            debugAxisLabel?.call('FY', labels.left, rect);
+            occupiedRight = math.max(occupiedRight, rect.right);
+          }
+        }
+        if (labels.right.isNotEmpty) {
+          final painter = _axisText.get(
+            labels.right,
+            style,
+            scaler: textScaler,
+            maxLines: 1,
+          );
+          final left = x + pad;
+          final top = band.center.dy - painter.height / 2;
+          final rect = Offset(left, top) & painter.size;
+          if (rect.right <= band.right + 0.5 &&
+              rect.left >= x - 0.5 &&
+              rect.left >= occupiedRight - 0.5) {
+            painter.paint(canvas, Offset(left, top));
+            debugAxisLabel?.call('FY', labels.right, rect);
+            occupiedRight = math.max(occupiedRight, rect.right);
+            labelled.add(fy);
+          }
+        }
+      }
+    }
+    // Mid-year fallback: name the visible FY when its start marker (and
+    // therefore the "FY27" on its right) is off to the left.
+    for (final segment in segments) {
+      final fy = financialYearOf(segment.start);
+      if (labelled.contains(fy)) continue;
+      final startX = layout.xOf(segment.start, viewStart, visibleDays);
+      if (startX >= openLeft) continue;
+      final left = layout.xOf(segment.start, viewStart, visibleDays);
+      final right = layout.xOf(segment.end, viewStart, visibleDays);
+      final open = Rect.fromLTRB(
+        math.max(math.max(left, openLeft), occupiedRight),
+        band.top,
+        math.min(right, band.right),
+        band.bottom,
+      );
+      if (open.width <= 0) continue;
+      final text = financialYearLabel(fy);
+      if (_laneTextWidth(text) + 4 > open.width) continue;
+      final painted = _paintCentered(
+        canvas,
+        open.deflate(1),
+        text,
+        style,
+        row: 'FY',
+      );
+      if (painted != null) {
+        occupiedRight = math.max(occupiedRight, painted.right);
+        labelled.add(fy);
       }
     }
     canvas.restore();
