@@ -74,6 +74,22 @@ void main() {
         isNull,
       );
     });
+
+    test(
+      'an up that lands on the last move still uses the previous sample',
+      () {
+        final samples = <(Duration, Offset)>[
+          (Duration.zero, Offset.zero),
+          (const Duration(milliseconds: 100), const Offset(40, 0)),
+          (const Duration(milliseconds: 200), const Offset(80, 0)),
+          (const Duration(milliseconds: 201), const Offset(80, 0)), // up
+        ];
+        final v = panReleaseVelocityPxPerSec(samples)!;
+        // Last 80ms would only see the 1ms up; we step back to the 100ms move.
+        expect(v.dx, closeTo(40 / 0.101, 0.5));
+        expect(v.dy, 0);
+      },
+    );
   });
 
   group('chart pan inertia', () {

@@ -429,13 +429,21 @@ Offset? panReleaseVelocityPxPerSec(
   while (i < samples.length - 1 && samples[i].$1 < cut) {
     i++;
   }
-  final start = samples[i];
-  final dt = (end.$1 - start.$1).inMicroseconds / 1e6;
+  var start = samples[i];
+  var dt = (end.$1 - start.$1).inMicroseconds / 1e6;
+  // Pointer-up is usually at the same spot as the last move. If that
+  // pair is too close in time, step back one sample (up to 200ms) so a
+  // missed frame before lift still carries a velocity.
+  if (dt < 0.008 && i > 0) {
+    final prev = samples[i - 1];
+    final dtPrev = (end.$1 - prev.$1).inMicroseconds / 1e6;
+    if (dtPrev <= 0.2) {
+      start = prev;
+      dt = dtPrev;
+    }
+  }
   if (dt < 0.008) return null;
-  return Offset(
-    (end.$2.dx - start.$2.dx) / dt,
-    (end.$2.dy - start.$2.dy) / dt,
-  );
+  return Offset((end.$2.dx - start.$2.dx) / dt, (end.$2.dy - start.$2.dy) / dt);
 }
 
 /// Vertical view [range] scaled by [factor] (>1 zooms out) around the balance
