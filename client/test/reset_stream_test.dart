@@ -165,8 +165,9 @@ void main() {
       find.byKey(const ValueKey('reset-stream')),
     );
     expect(item.onPressed, isNotNull);
-    expect((item.leadingIcon as Icon).icon, Icons.delete_sweep_rounded);
-    expect((item.leadingIcon as Icon).color, isNull);
+    expect(item.leadingIcon, isA<EraserGlyph>());
+    expect((item.leadingIcon as EraserGlyph).color, isNull);
+    expect(find.byKey(const ValueKey('empty-stream-icon')), findsOneWidget);
     final error = Theme.of(
       tester.element(find.byKey(const ValueKey('reset-stream'))),
     ).colorScheme.error;
@@ -270,6 +271,9 @@ void main() {
       find.byKey(const ValueKey('more-reset-stream')),
     );
     expect(item.onPressed, isNotNull);
+    expect(item.leadingIcon, isA<EraserGlyph>());
+    expect((item.leadingIcon as EraserGlyph).color, isNull);
+    expect(find.byKey(const ValueKey('empty-stream-icon')), findsOneWidget);
     expect(find.text('Empty Stream'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('more-reset-stream')));
     await tester.pumpAndSettle();

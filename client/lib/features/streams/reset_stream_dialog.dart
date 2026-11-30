@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/api_client.dart';
 import '../../data/models.dart';
 import '../../state/providers.dart';
+import '../../theme/app_theme.dart';
 
 /// Body copy for the Empty Stream confirm. [transferCount] of the
 /// [transactionCount] transactions are transfers whose other side will
@@ -96,8 +97,11 @@ Future<void> showNoTransactionsToDelete(BuildContext context) {
 
 /// The Empty Stream menu row used on the Home card and in the timeline
 /// More menu. [enabled] is false when the stream has no transactions.
-/// Uses [Icons.delete_sweep_rounded] so it stays distinct from Delete
-/// stream, which keeps the trash icon and the danger colour.
+/// Uses a painted eraser (not an icon-font glyph) so it stays visible
+/// on browsers that drop some Material Icons codepoints even when they
+/// are in the release subset — the same reason category folders use a
+/// custom [FolderGlyph]. Material has no eraser icon. The row stays
+/// normal-coloured; Delete stream keeps the trash icon and danger style.
 MenuItemButton resetStreamMenuItem({
   Key? key,
   required BuildContext context,
@@ -106,10 +110,76 @@ MenuItemButton resetStreamMenuItem({
 }) {
   return MenuItemButton(
     key: key,
-    leadingIcon: const Icon(Icons.delete_sweep_rounded),
+    leadingIcon: const EraserGlyph(key: ValueKey('empty-stream-icon')),
     onPressed: enabled ? onPressed : null,
     child: Text(enabled ? 'Empty Stream' : 'No transactions to delete'),
   );
+}
+
+/// A stroked eraser, painted rather than taken from the Material icon
+/// font, so Empty Stream always has a visible leading mark.
+class EraserGlyph extends StatelessWidget {
+  const EraserGlyph({super.key, this.color, this.size});
+
+  final Color? color;
+  final double? size;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = IconTheme.of(context);
+    final s = size ?? theme.size ?? 24;
+    final c =
+        color ??
+        theme.color ??
+        Theme.of(context).iconTheme.color ??
+        AppTheme.text;
+    return SizedBox(
+      width: s,
+      height: s,
+      child: CustomPaint(painter: _EraserGlyphPainter(color: c)),
+    );
+  }
+}
+
+class _EraserGlyphPainter extends CustomPainter {
+  const _EraserGlyphPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.shortestSide;
+    if (s <= 0) return;
+    final stroke = (s * 0.1).clamp(1.2, 1.8);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
+
+    canvas.save();
+    canvas.translate(s / 2, s / 2);
+    // Tilted like a held rubber; rounded body + ferrule band.
+    canvas.rotate(-0.70);
+    canvas.translate(-s / 2, -s / 2);
+    final pad = stroke * 0.7;
+    final rect = RRect.fromLTRBR(
+      s * 0.30,
+      pad + s * 0.08,
+      s * 0.70,
+      s - pad - s * 0.08,
+      Radius.circular(s * 0.12),
+    );
+    canvas.drawRRect(rect, paint);
+    final bandY = rect.top + rect.height * 0.36;
+    canvas.drawLine(Offset(rect.left, bandY), Offset(rect.right, bandY), paint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _EraserGlyphPainter old) => old.color != color;
 }
 
 /// Loads the stream's transactions if needed, confirms, then empties
