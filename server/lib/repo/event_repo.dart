@@ -24,7 +24,7 @@ const _enrichedCols = '''
   t.offset_stream_ids::text[] AS t_offsets,
   t.amount_expr AS t_amount_expr, t.interval_expr AS t_interval_expr,
   t.count_expr AS t_count_expr, t.expr_errors AS t_expr_errors,
-  t.label AS t_label''';
+  t.label AS t_label, t.updated_at AS t_updated_at''';
 const _peerJoin = '''
   LEFT JOIN categories c ON c.id = t.category_id
   LEFT JOIN events p
@@ -922,6 +922,7 @@ class EventRepo {
       occurrenceCount: row[11] as int?,
       enabled: row[12] as bool,
       createdAt: (row[13] as DateTime).toUtc(),
+      updatedAt: (cols['t_updated_at'] as DateTime?)?.toUtc(),
       transfer: row.length > 14 && row[14] != null
           ? TransferLink(
               id: row[14].toString(),

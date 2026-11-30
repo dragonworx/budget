@@ -21,6 +21,14 @@ String formatDate(DateTime date) {
   return '$y-$m-$d';
 }
 
+/// An instant from an API ISO timestamp. Date-only helpers like
+/// [parseDate] drop the time, which would collapse last-used order.
+DateTime? parseTimestamp(dynamic value) {
+  if (value == null) return null;
+  if (value is DateTime) return value.toUtc();
+  return DateTime.tryParse(value.toString())?.toUtc();
+}
+
 Decimal parseMoney(dynamic value) {
   if (value is Decimal) return value;
   return Decimal.parse(value.toString());
@@ -470,6 +478,8 @@ class BudgetEvent {
     this.exprErrors,
     this.resolvedDifferently = false,
     this.label,
+    this.createdAt,
+    this.updatedAt,
   });
 
   /// A write's response said a formula resolved to another value than the
@@ -591,6 +601,23 @@ class BudgetEvent {
   /// `"<category>: <label>"` on the timeline and in the list; null if none.
   final String? label;
 
+  /// When the row was created (server `createdAt`). Null on local drafts.
+  final DateTime? createdAt;
+
+  /// When the row was last edited (server `updatedAt`). Null on drafts
+  /// or older payloads that omitted it.
+  final DateTime? updatedAt;
+
+  /// Last time this event was created or edited. Prefers [updatedAt],
+  /// then [createdAt]. Never the transaction [startDate].
+  DateTime? get lastUsedAt {
+    final a = updatedAt;
+    final b = createdAt;
+    if (a == null) return b;
+    if (b == null) return a;
+    return a.isAfter(b) ? a : b;
+  }
+
   final EventDirection direction;
 
   /// Set when this series is one side of a transfer between streams.
@@ -706,6 +733,8 @@ class BudgetEvent {
       exprErrors: _jsonMap(json['exprErrors']),
       resolvedDifferently: json['formulaResolvedDifferently'] == true,
       label: _optionalLabel(json['label']),
+      createdAt: parseTimestamp(json['createdAt']),
+      updatedAt: parseTimestamp(json['updatedAt']),
       overrides: {
         for (final o in (json['overrides'] as List?) ?? const [])
           parseDate((o as Map)['date']): OccurrenceOverride(
@@ -835,6 +864,8 @@ class BudgetEvent {
     String? occurrenceCountExpr,
     String? label,
     bool clearLabel = false,
+    DateTime? createdAt,
+    DateTime? updatedAt,
   }) {
     // Formula texts are not carried over: a copy is an edit draft, and a
     // plain edit must clear the formula (spec 010 rule 2). Pass them to
@@ -873,6 +904,8 @@ class BudgetEvent {
       overrides: overrides,
       kind: kind ?? this.kind,
       loan: loan ?? this.loan,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 }

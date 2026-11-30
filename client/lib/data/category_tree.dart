@@ -121,3 +121,86 @@ bool canMoveToParent(Iterable<Category> all, Category child, Category? parent) {
   }
   return canNestUnder(all, child, parent);
 }
+
+/// Last time each category was used on a stream: the latest
+/// [BudgetEvent.lastUsedAt] of its events. Events with no category or no
+/// timestamp are skipped. The transaction date ([BudgetEvent.startDate])
+/// is never used, so a future recurring start does not distort order.
+Map<String, DateTime> lastUsedAtByCategory(Iterable<BudgetEvent> events) {
+  final out = <String, DateTime>{};
+  for (final e in events) {
+    final id = e.categoryId;
+    final at = e.lastUsedAt;
+    if (id == null || id.isEmpty || at == null) continue;
+    final prev = out[id];
+    if (prev == null || at.isAfter(prev)) out[id] = at;
+  }
+  return out;
+}
+
+/// A leaf's last-used time, or a folder's most recently used descendant.
+DateTime? effectiveLastUsed(
+  Iterable<Category> all,
+  Category c,
+  Map<String, DateTime> lastUsed,
+) {
+  if (isCategoryLeaf(all, c)) return lastUsed[c.id];
+  DateTime? best;
+  for (final ch in all.where((x) => x.parentId == c.id)) {
+    final t = effectiveLastUsed(all, ch, lastUsed);
+    if (t != null && (best == null || t.isAfter(best))) best = t;
+  }
+  return best;
+}
+
+/// Picker sibling order: most recently used first; unused keep
+/// [compareCategorySiblings] (manual [Category.sortOrder], then name, id).
+/// When [lastUsed] is null, this is the same as [compareCategorySiblings].
+int comparePickerSiblings(
+  Category a,
+  Category b, {
+  required Iterable<Category> all,
+  Map<String, DateTime>? lastUsed,
+}) {
+  if (lastUsed != null) {
+    final ta = effectiveLastUsed(all, a, lastUsed);
+    final tb = effectiveLastUsed(all, b, lastUsed);
+    if (ta != null && tb != null) {
+      final c = tb.compareTo(ta);
+      if (c != 0) return c;
+    } else if (ta != null) {
+      return -1;
+    } else if (tb != null) {
+      return 1;
+    }
+  }
+  return compareCategorySiblings(a, b);
+}
+
+List<Category> pickerSiblings(
+  Iterable<Category> all,
+  String? parentId, {
+  Map<String, DateTime>? lastUsed,
+}) {
+  final list = [
+    for (final c in all)
+      if (c.parentId == parentId) c,
+  ];
+  list.sort(
+    (a, b) => comparePickerSiblings(a, b, all: all, lastUsed: lastUsed),
+  );
+  return list;
+}
+
+/// Top-level picker rows, optionally last-used first.
+List<Category> pickerRootCategories(
+  Iterable<Category> all, {
+  Map<String, DateTime>? lastUsed,
+}) => pickerSiblings(all, null, lastUsed: lastUsed);
+
+/// Direct children in the picker, optionally last-used first.
+List<Category> pickerChildCategories(
+  Iterable<Category> all,
+  String parentId, {
+  Map<String, DateTime>? lastUsed,
+}) => pickerSiblings(all, parentId, lastUsed: lastUsed);

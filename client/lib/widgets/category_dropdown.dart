@@ -56,6 +56,7 @@ class CategoryDropdown extends StatefulWidget {
     this.favoriteIds = const [],
     this.onToggleFavorite,
     this.hideHiddenBranches = false,
+    this.lastUsedAt,
   });
 
   final List<Category> categories;
@@ -101,6 +102,12 @@ class CategoryDropdown extends StatefulWidget {
   /// When true, hidden categories and the children of a hidden parent are
   /// left out (transaction picker). The events-list filter keeps them.
   final bool hideHiddenBranches;
+
+  /// When set, the Categories tree is ordered most-recently used first
+  /// (folders by their most recently used child); unused siblings keep
+  /// their manual order after. Favourites keep their starred order. Null
+  /// (filters, the manager) keeps the existing manual tree order.
+  final Map<String, DateTime>? lastUsedAt;
 
   @override
   State<CategoryDropdown> createState() => _CategoryDropdownState();
@@ -654,7 +661,11 @@ class _CategoryDropdownState extends State<CategoryDropdown> {
   }) {
     addRow(c, showPath: false, depth: depth);
     if (!_expanded.contains(c.id)) return;
-    for (final ch in childCategories(_pool, c.id)) {
+    for (final ch in pickerChildCategories(
+      _pool,
+      c.id,
+      lastUsed: widget.lastUsedAt,
+    )) {
       _addTree(
         widgets,
         ch,
@@ -732,7 +743,7 @@ class _CategoryDropdownState extends State<CategoryDropdown> {
         key: ValueKey('${widget.itemKeyPrefix}categories-header'),
       ),
     );
-    for (final c in rootCategories(pool)) {
+    for (final c in pickerRootCategories(pool, lastUsed: widget.lastUsedAt)) {
       _addTree(widgets, c, width: width, selected: selected, addRow: addRow);
     }
     if (footer != null) {

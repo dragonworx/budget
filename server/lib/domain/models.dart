@@ -93,6 +93,7 @@ class BudgetEvent {
     this.occurrenceCount,
     required this.enabled,
     required this.createdAt,
+    DateTime? updatedAt,
     this.transfer,
     this.version = 1,
     this.overrides = const {},
@@ -108,7 +109,7 @@ class BudgetEvent {
     this.countExpr,
     this.exprErrors,
     this.label,
-  });
+  }) : updatedAt = updatedAt ?? createdAt;
 
   final int version;
 
@@ -200,6 +201,9 @@ class BudgetEvent {
   final bool enabled;
   final DateTime createdAt;
 
+  /// Last write time (create or a later edit). Defaults to [createdAt].
+  final DateTime updatedAt;
+
   /// Set when this row is one side of a transfer (linked pair).
   final TransferLink? transfer;
 
@@ -223,6 +227,7 @@ class BudgetEvent {
         'occurrenceCount': occurrenceCount,
         'enabled': enabled,
         'createdAt': createdAt.toUtc().toIso8601String(),
+        'updatedAt': updatedAt.toUtc().toIso8601String(),
         'transfer': transfer?.toJson(),
         'color': color,
         'categoryId': categoryId,
@@ -260,6 +265,7 @@ class BudgetEvent {
     int? occurrenceCount,
     bool? enabled,
     DateTime? createdAt,
+    DateTime? updatedAt,
     bool clearInterval = false,
     bool clearUnit = false,
     bool clearEndDate = false,
@@ -290,6 +296,7 @@ class BudgetEvent {
           : (occurrenceCount ?? this.occurrenceCount),
       enabled: enabled ?? this.enabled,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
       transfer: transfer,
       version: version,
       overrides: overrides,
@@ -324,6 +331,7 @@ class BudgetEvent {
         occurrenceCount: occurrenceCount,
         enabled: enabled,
         createdAt: createdAt,
+        updatedAt: updatedAt,
         transfer: transfer,
         version: version,
         overrides: overrides,

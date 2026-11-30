@@ -1761,6 +1761,10 @@ class CategoryPicker extends ConsumerWidget {
       final favIds =
           ref.watch(categoryFavoritesProvider(streamId)).valueOrNull ??
           const <String>[];
+      final events =
+          ref.watch(eventsProvider(streamId)).valueOrNull ??
+          const <BudgetEvent>[];
+      final lastUsed = lastUsedAtByCategory(events);
       field = CategoryDropdown(
         categories: list,
         selectedId: selectedId,
@@ -1774,6 +1778,7 @@ class CategoryPicker extends ConsumerWidget {
         errorKey: const ValueKey('editor-category-error'),
         enabled: enabled,
         hideHiddenBranches: true,
+        lastUsedAt: lastUsed.isEmpty ? null : lastUsed,
         favoriteIds: favIds,
         onToggleFavorite: enabled
             ? (c) => ref
