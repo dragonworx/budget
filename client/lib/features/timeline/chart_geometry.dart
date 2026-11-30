@@ -371,79 +371,234 @@ BalanceExtents panBalanceRange(
   return BalanceExtents(range.min + shift, range.max + shift);
 }
 
-/// How long a post-release pan glide lasts: velocity eases to a stop in
-/// exactly this time, not open-ended friction that can run longer.
-const Duration panInertiaDuration = Duration(milliseconds: 2000);
+/// iOS [UIScrollView.DecelerationRate.normal]: each millisecond, velocity
+/// is multiplied by this rate, so v(t) = v0 * r^{t} with t in milliseconds.
+/// The equivalent Flutter fluid drag (per second) is r^1000 ≈ 0.135, the
+/// coefficient [BouncingScrollSimulation] uses in [FrictionSimulation].
+const double panInertiaDecelerationPerMs = 0.998;
 
-/// Window of recent pointer samples used to estimate release velocity.
-const Duration panInertiaSampleWindow = Duration(milliseconds: 80);
+/// Decay constant λ (1/s) in v(t) = v0 · e^{-λ t} (t in seconds).
+/// λ = −1000 · ln(r) ≈ 2.002, so the total distance is v0 / λ ≈ v0 · 0.4995 s.
+final double panInertiaDecayLambda =
+    -1000 * math.log(panInertiaDecelerationPerMs);
+
+/// Window of recent pointer samples used to estimate release velocity
+/// (Flutter's [VelocityTracker] horizon is 100ms).
+const Duration panInertiaSampleWindow = Duration(milliseconds: 100);
+
+/// How long samples are kept on the chart; slightly longer than the fit
+/// window so a lift that lands on the last move still has history.
+const Duration panInertiaSampleKeep = Duration(milliseconds: 160);
 
 /// A release slower than this (logical px / second) does not glide, so a
-/// careful stop does not drift.
-const double panInertiaMinVelocityPx = 180;
+/// careful stop does not drift. Matches Flutter's [kMinFlingVelocity].
+const double panInertiaMinVelocityPx = 50;
 
-/// Ease-out cubic on 0..1: starts at full speed and is stopped at 1.
-double panInertiaEase(double t) {
-  final x = t.clamp(0.0, 1.0);
-  final u = 1 - x;
-  return 1 - u * u * u;
+/// Caps a pathological estimate (logical px / second).
+const double panInertiaMaxVelocityPx = 8000;
+
+/// The glide ends when speed falls below this. 0.5 px/frame at 60 Hz is
+/// visually still; the last pixels fade out instead of hitting a wall.
+const double panInertiaStopVelocityPx = 30;
+
+/// Time (seconds) until |velocity| has decayed to [panInertiaStopVelocityPx].
+double panInertiaTimeToStop(double velocity) {
+  final v = velocity.abs();
+  if (v <= panInertiaStopVelocityPx) return 0;
+  return math.log(v / panInertiaStopVelocityPx) / panInertiaDecayLambda;
+}
+
+/// Duration of a glide at [velocity] px/s, including one frame of slack
+/// so the last tick can settle on the final position.
+Duration panInertiaDurationFor(double velocity) {
+  final seconds = panInertiaTimeToStop(velocity);
+  if (seconds <= 0) return Duration.zero;
+  return Duration(microseconds: (seconds * 1e6).ceil() + 16000);
+}
+
+/// Speed at time [t] (seconds) for a release [velocity] (units / second).
+/// Zero once the glide has reached the stop threshold.
+double panInertiaSpeed({required double velocity, required double t}) {
+  if (velocity == 0) return 0;
+  if (t <= 0) return velocity;
+  final tEnd = panInertiaTimeToStop(velocity);
+  if (t >= tEnd) return 0;
+  return velocity * math.exp(-panInertiaDecayLambda * t);
 }
 
 /// Distance travelled at time [t] (seconds) for a release [velocity]
-/// (units / second) over [duration] seconds. The ease-out cubic's initial
-/// speed is [velocity], and motion is finished at [duration].
-double panInertiaDisplacement({
-  required double velocity,
-  required double t,
-  double duration = 2.0,
-}) {
-  if (duration <= 0 || t <= 0 || velocity == 0) return 0;
-  final u = t >= duration ? duration : t;
-  // s(u) = D * ease(u/T), s'(0) = 3D/T = velocity  =>  D = velocity * T / 3.
-  return velocity * duration / 3 * panInertiaEase(u / duration);
+/// (units / second). Exponential decay: s(t) = v0 / λ · (1 − e^{-λ t}),
+/// held at the value reached when speed hits [panInertiaStopVelocityPx].
+/// The initial speed is [velocity]; there is no snap back after stop.
+double panInertiaDisplacement({required double velocity, required double t}) {
+  if (t <= 0 || velocity == 0) return 0;
+  final lambda = panInertiaDecayLambda;
+  final tEnd = panInertiaTimeToStop(velocity);
+  if (tEnd <= 0) return 0;
+  final u = t >= tEnd ? tEnd : t;
+  return velocity / lambda * (1 - math.exp(-lambda * u));
 }
 
+/// Final distance (same units as [velocity] · seconds) once the glide
+/// has faded to the stop threshold.
+double panInertiaFinalDistance(double velocity) => panInertiaDisplacement(
+  velocity: velocity,
+  t: panInertiaTimeToStop(velocity),
+);
+
 /// Zeroes any axis whose speed is below [min], so a mostly-horizontal
-/// flick does not also drift vertically (and vice versa).
+/// flick does not also drift vertically (and vice versa), then caps the
+/// vector length at [max].
 Offset panInertiaVelocityPx(
   Offset pxPerSec, {
   double min = panInertiaMinVelocityPx,
+  double max = panInertiaMaxVelocityPx,
 }) {
-  return Offset(
+  var v = Offset(
     pxPerSec.dx.abs() < min ? 0 : pxPerSec.dx,
     pxPerSec.dy.abs() < min ? 0 : pxPerSec.dy,
   );
+  final speed = v.distance;
+  if (speed > max && speed > 0) v = v * (max / speed);
+  return v;
 }
 
 /// Release velocity in px/s from recent pointer samples (oldest first).
-/// Uses the last [panInertiaSampleWindow] of the list. Null when there
+///
+/// Fits a least-squares line to the last [panInertiaSampleWindow], after
+/// dropping a trailing stall (pointer-up on the last move, or a last-frame
+/// slowdown) so a quick flick still reports full speed. Null when there
 /// is not enough time span to estimate.
 Offset? panReleaseVelocityPxPerSec(
   List<(Duration time, Offset pos)> samples, {
   Duration window = panInertiaSampleWindow,
 }) {
   if (samples.length < 2) return null;
-  final end = samples.last;
-  final cut = end.$1 - window;
-  var i = 0;
-  while (i < samples.length - 1 && samples[i].$1 < cut) {
-    i++;
+  // Drop a trailing cluster that barely moved first, then take the
+  // window, so a lift on the last move is not the only point left
+  // inside a tight 100ms horizon.
+  final trimmed = List<(Duration, Offset)>.from(samples);
+  while (trimmed.length >= 3) {
+    final a = trimmed[trimmed.length - 2];
+    final b = trimmed.last;
+    final dt = (b.$1 - a.$1).inMicroseconds / 1e6;
+    if (dt > 0.04) break;
+    if ((b.$2 - a.$2).distance > 2) break;
+    trimmed.removeLast();
   }
-  var start = samples[i];
-  var dt = (end.$1 - start.$1).inMicroseconds / 1e6;
-  // Pointer-up is usually at the same spot as the last move. If that
-  // pair is too close in time, step back one sample (up to 200ms) so a
-  // missed frame before lift still carries a velocity.
-  if (dt < 0.008 && i > 0) {
-    final prev = samples[i - 1];
-    final dtPrev = (end.$1 - prev.$1).inMicroseconds / 1e6;
-    if (dtPrev <= 0.2) {
-      start = prev;
-      dt = dtPrev;
+  final endTime = trimmed.last.$1;
+  var cut = endTime - window;
+  var windowed = [
+    for (final s in trimmed)
+      if (s.$1 >= cut) s,
+  ];
+  // If the trimmed lift left too little time in the window, reach back.
+  if (windowed.length < 2 ||
+      (windowed.last.$1 - windowed.first.$1).inMicroseconds / 1e6 < 0.008) {
+    cut = endTime - const Duration(milliseconds: 200);
+    windowed = [
+      for (final s in trimmed)
+        if (s.$1 >= cut) s,
+    ];
+  }
+  if (windowed.length < 2) return null;
+  final t0 = windowed.last.$1;
+  final times = <double>[
+    for (final s in windowed) (s.$1 - t0).inMicroseconds / 1e6,
+  ];
+  final dt = times.first.abs();
+  if (dt < 0.008) return null;
+  final dx = _axisVelocityLs(times, [for (final s in windowed) s.$2.dx]);
+  final dy = _axisVelocityLs(times, [for (final s in windowed) s.$2.dy]);
+  if (dx == null || dy == null) return null;
+  return Offset(dx, dy);
+}
+
+/// Least-squares velocity (units / second) at the newest sample (t = 0).
+/// [times] are seconds relative to that sample (≤ 0). Uses a degree-2
+/// fit when there are at least 3 points, otherwise the two-point slope.
+double? _axisVelocityLs(List<double> times, List<double> values) {
+  final n = times.length;
+  if (n < 2 || n != values.length) return null;
+  if (n == 2) {
+    final dt = times[1] - times[0];
+    if (dt.abs() < 1e-6) return null;
+    return (values[1] - values[0]) / dt;
+  }
+  // Degree 2: y = c0 + c1 t + c2 t^2. Velocity at t=0 is c1. If the
+  // cubic term is ill-conditioned (points almost colinear in time),
+  // fall back to a line.
+  final quad = _polyFit(times, values, 2);
+  if (quad != null) return quad[1];
+  final line = _polyFit(times, values, 1);
+  return line?[1];
+}
+
+/// Coefficients [c0..degree] of a least-squares polynomial, or null if
+/// the normal equations are singular.
+List<double>? _polyFit(List<double> t, List<double> y, int degree) {
+  final n = t.length;
+  final m = degree + 1;
+  if (n < m) return null;
+  final ata = List.generate(m, (_) => List<double>.filled(m, 0));
+  final aty = List<double>.filled(m, 0);
+  for (var i = 0; i < n; i++) {
+    var pk = 1.0;
+    final row = List<double>.filled(m, 0);
+    for (var k = 0; k < m; k++) {
+      row[k] = pk;
+      pk *= t[i];
+    }
+    for (var r = 0; r < m; r++) {
+      aty[r] += row[r] * y[i];
+      for (var c = 0; c < m; c++) {
+        ata[r][c] += row[r] * row[c];
+      }
     }
   }
-  if (dt < 0.008) return null;
-  return Offset((end.$2.dx - start.$2.dx) / dt, (end.$2.dy - start.$2.dy) / dt);
+  return _solveLinear(ata, aty);
+}
+
+/// Gaussian elimination with partial pivoting. Mutates [a] and [b].
+List<double>? _solveLinear(List<List<double>> a, List<double> b) {
+  final n = b.length;
+  for (var k = 0; k < n; k++) {
+    var pivot = k;
+    var best = a[k][k].abs();
+    for (var i = k + 1; i < n; i++) {
+      final v = a[i][k].abs();
+      if (v > best) {
+        best = v;
+        pivot = i;
+      }
+    }
+    if (best < 1e-12) return null;
+    if (pivot != k) {
+      final row = a[k];
+      a[k] = a[pivot];
+      a[pivot] = row;
+      final by = b[k];
+      b[k] = b[pivot];
+      b[pivot] = by;
+    }
+    final akk = a[k][k];
+    for (var i = k + 1; i < n; i++) {
+      final f = a[i][k] / akk;
+      for (var j = k; j < n; j++) {
+        a[i][j] -= f * a[k][j];
+      }
+      b[i] -= f * b[k];
+    }
+  }
+  final x = List<double>.filled(n, 0);
+  for (var i = n - 1; i >= 0; i--) {
+    var s = b[i];
+    for (var j = i + 1; j < n; j++) {
+      s -= a[i][j] * x[j];
+    }
+    x[i] = s / a[i][i];
+  }
+  return x;
 }
 
 /// Vertical view [range] scaled by [factor] (>1 zooms out) around the balance
