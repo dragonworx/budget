@@ -545,19 +545,16 @@ class _BalanceChartState extends State<BalanceChart>
     _dtFrom = _dtTo = _dtBase = null;
   }
 
-  /// Post-release pan glide: iOS-style exponential decay from the
-  /// release velocity. The controller duration is set per fling.
+  /// Post-release pan glide: 2s ease-out cubic from the release velocity.
   late final AnimationController _inertiaAnim = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 4),
+    duration: panInertiaDuration,
   )..addListener(_tickPanInertia);
 
   DateTime? _inertiaFromStart;
   BalanceExtents? _inertiaFromY;
-  Offset _inertiaPxPerSec = Offset.zero;
-  double _inertiaPlotWidth = 0;
-  double _inertiaPlotHeight = 0;
-  double _inertiaVisibleDays = 0;
+  double _inertiaDaysPerSec = 0;
+  double _inertiaBalPerSec = 0;
   bool _inertiaApplying = false;
   DateTime? _inertiaSentStart;
   double? _inertiaSentDays;
@@ -567,54 +564,41 @@ class _BalanceChartState extends State<BalanceChart>
   @visibleForTesting
   bool get debugPanInertiaRunning => _inertiaAnim.isAnimating;
 
-  /// Test hook: release velocity in screen px/s, while a glide is in flight.
-  @visibleForTesting
-  Offset get debugPanInertiaVelocity => _inertiaPxPerSec;
-
   void _tickPanInertia() {
     final from = _inertiaFromStart;
     if (from == null || !mounted) return;
-    // stop() nulls lastElapsedDuration before notifying. A mid-glide
-    // cancel must leave the view where it is (not snap back to release).
-    // A completed tick must still land on the faded-out final position.
+    // stop() nulls lastElapsedDuration and can notify again; treating that
+    // as t=0 would jump the view back to the release position.
     final rawElapsed = _inertiaAnim.lastElapsedDuration;
-    final double elapsed;
-    if (rawElapsed != null) {
-      elapsed = rawElapsed.inMicroseconds / 1e6;
-    } else if (_inertiaAnim.status == AnimationStatus.completed) {
-      elapsed = panInertiaTimeToStop(_inertiaPxPerSec.distance);
-    } else {
-      return;
-    }
-    final width = _inertiaPlotWidth;
-    final height = _inertiaPlotHeight;
-    final dx = panInertiaDisplacement(
-      velocity: _inertiaPxPerSec.dx,
+    if (rawElapsed == null) return;
+    final elapsed = rawElapsed.inMicroseconds / 1e6;
+    final duration = panInertiaDuration.inMilliseconds / 1000;
+    final days = panInertiaDisplacement(
+      velocity: _inertiaDaysPerSec,
       t: elapsed,
+      duration: duration,
     );
-    final dy = panInertiaDisplacement(
-      velocity: _inertiaPxPerSec.dy,
-      t: elapsed,
-    );
-    if (_inertiaFromY != null && dy != 0 && height > 0) {
+    if (_inertiaFromY != null && _inertiaBalPerSec != 0) {
+      final shift = panInertiaDisplacement(
+        velocity: _inertiaBalPerSec,
+        t: elapsed,
+        duration: duration,
+      );
       final y = _inertiaFromY!;
-      final shift = dy / height * (y.max - y.min);
       // Avoid _setYRange here: it also clears tips / stops the double-tap
       // zoom on every tick. Just move the window.
       setState(() => _yRange = BalanceExtents(y.min + shift, y.max + shift));
       _queueYReport();
     }
-    if (_inertiaPxPerSec.dx != 0 && width > 0) {
-      final days = -dx / width * _inertiaVisibleDays;
+    if (_inertiaDaysPerSec != 0) {
       final nextStart = addDays(from, days);
       _inertiaSentStart = nextStart;
-      _inertiaSentDays = _inertiaVisibleDays;
+      _inertiaSentDays = widget.visibleDays;
       _inertiaApplying = true;
-      widget.onViewportChanged(nextStart, _inertiaVisibleDays);
+      widget.onViewportChanged(nextStart, widget.visibleDays);
       _inertiaApplying = false;
     }
-    final tEnd = panInertiaTimeToStop(_inertiaPxPerSec.distance);
-    if (elapsed >= tEnd || _inertiaAnim.isCompleted) {
+    if (elapsed >= duration || _inertiaAnim.isCompleted) {
       // Clear first so a stop() re-tick cannot apply a zero displacement.
       _clearPanInertiaState();
       if (_inertiaAnim.isAnimating) _inertiaAnim.stop();
@@ -625,10 +609,8 @@ class _BalanceChartState extends State<BalanceChart>
   void _clearPanInertiaState() {
     _inertiaFromStart = null;
     _inertiaFromY = null;
-    _inertiaPxPerSec = Offset.zero;
-    _inertiaPlotWidth = 0;
-    _inertiaPlotHeight = 0;
-    _inertiaVisibleDays = 0;
+    _inertiaDaysPerSec = 0;
+    _inertiaBalPerSec = 0;
     _inertiaSentStart = null;
     _inertiaSentDays = null;
   }
@@ -647,24 +629,21 @@ class _BalanceChartState extends State<BalanceChart>
     if (width <= 0) return;
     final v = panInertiaVelocityPx(pxPerSec);
     if (v == Offset.zero) return;
-    // Displacement is computed in screen pixels so the glide scales with
-    // fling speed on screen (and is therefore zoom-relative). Same mapping
-    // as a live drag: days = -dx / width * visibleDays, balance shift =
-    // dy / height * span.
+    // Same mapping as a live drag: days = -dx / width * visibleDays,
+    // balance shift = dy / height * span.
     _inertiaFromStart = widget.viewStart;
-    _inertiaPxPerSec = v;
-    _inertiaPlotWidth = width;
-    _inertiaPlotHeight = height;
-    _inertiaVisibleDays = widget.visibleDays;
+    _inertiaDaysPerSec = -v.dx / width * widget.visibleDays;
     _inertiaFromY = v.dy == 0 ? null : _yRange;
+    _inertiaBalPerSec = (_inertiaFromY != null && height > 0)
+        ? v.dy / height * (_inertiaFromY!.max - _inertiaFromY!.min)
+        : 0;
     _nudgePaint();
-    _inertiaAnim.duration = panInertiaDurationFor(v.distance);
     _inertiaAnim.forward(from: 0);
   }
 
   void _recordPanSample(Duration time, Offset pos) {
     _panSamples.add((time, pos));
-    final cut = time - panInertiaSampleKeep;
+    final cut = time - panInertiaSampleWindow;
     while (_panSamples.length > 1 && _panSamples.first.$1 < cut) {
       _panSamples.removeAt(0);
     }
