@@ -567,9 +567,11 @@ class _BalanceChartState extends State<BalanceChart>
   void _tickPanInertia() {
     final from = _inertiaFromStart;
     if (from == null || !mounted) return;
-    final elapsed =
-        (_inertiaAnim.lastElapsedDuration ?? Duration.zero).inMicroseconds /
-        1e6;
+    // stop() nulls lastElapsedDuration and can notify again; treating that
+    // as t=0 would jump the view back to the release position.
+    final rawElapsed = _inertiaAnim.lastElapsedDuration;
+    if (rawElapsed == null) return;
+    final elapsed = rawElapsed.inMicroseconds / 1e6;
     final duration = panInertiaDuration.inMilliseconds / 1000;
     final days = panInertiaDisplacement(
       velocity: _inertiaDaysPerSec,
@@ -597,9 +599,10 @@ class _BalanceChartState extends State<BalanceChart>
       _inertiaApplying = false;
     }
     if (elapsed >= duration || _inertiaAnim.isCompleted) {
+      // Clear first so a stop() re-tick cannot apply a zero displacement.
+      _clearPanInertiaState();
       if (_inertiaAnim.isAnimating) _inertiaAnim.stop();
       _nudgePaint();
-      _clearPanInertiaState();
     }
   }
 
