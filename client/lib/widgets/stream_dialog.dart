@@ -9,6 +9,7 @@ import '../boot/page_stub.dart'
     if (dart.library.js_interop) '../boot/page_web.dart';
 import '../data/models.dart';
 import 'after_transition.dart';
+import 'app_dialog.dart';
 import 'formula/formula_field.dart';
 import 'money_text.dart';
 import '../features/categories/categories_manager.dart' show PaletteSwatches;
@@ -28,17 +29,8 @@ Future<BudgetStream?> showStreamDialog(
   int? eventCount,
   Iterable<String> usedColors = const [],
 }) {
-  // Still inside the tap: lets iOS / Android web raise the keyboard for
-  // the Name field that focuses once the dialog is built.
-  if (existing == null) primeSoftKeyboard();
-  return showDialog<BudgetStream>(
-    context: context,
-    animationStyle: instantSoftKeyboardOpen && existing == null
-        ? const AnimationStyle(
-            duration: Duration.zero,
-            reverseDuration: Duration.zero,
-          )
-        : null,
+  return showAppDialog<BudgetStream>(
+    context,
     builder: (context) => StreamDialog(
       existing: existing,
       onSave: onSave,
@@ -155,26 +147,24 @@ class _StreamDialogState extends State<StreamDialog> {
     _currencyScale =
         existing?.currencyScale ?? BudgetStream.defaultCurrencyScale;
     _color = existing?.color ?? pickStreamColor(widget.usedColors);
-    // New: Name on the first frame (still close to the opening tap, so
-    // iOS / Android web can raise the keyboard) and again once the
-    // dialog has actually finished opening, unless the user already
-    // moved focus inside it (a closing menu restores its own focus).
-    if (existing == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+    // Name on the first frame (still close to the opening tap, so iOS
+    // / Android web can raise the keyboard) and again once the dialog
+    // has actually finished opening, unless the user already moved
+    // focus inside it (a closing menu restores its own focus).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _nameFocus.requestFocus();
+      setSoftKeyboardTextHandler((text) {
         if (!mounted) return;
-        _nameFocus.requestFocus();
-        setSoftKeyboardTextHandler((text) {
-          if (!mounted) return;
-          if (_name.text == text) return;
-          _name.value = TextEditingValue(
-            text: text,
-            selection: TextSelection.collapsed(offset: text.length),
-          );
-        });
-        handoffSoftKeyboard();
-        _openWait.schedule(context, _focusNameIfIdle);
+        if (_name.text == text) return;
+        _name.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
       });
-    }
+      handoffSoftKeyboard();
+      _openWait.schedule(context, _focusNameIfIdle);
+    });
   }
 
   final _openWait = TransitionWait();

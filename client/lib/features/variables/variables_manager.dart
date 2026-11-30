@@ -24,6 +24,9 @@ import 'variable_impact.dart';
 import 'variable_usages_dialog.dart';
 import '../../widgets/formula/variable_icon.dart';
 import '../../widgets/app_menu_anchor.dart';
+import '../../widgets/app_dialog.dart';
+import '../../boot/page_stub.dart'
+    if (dart.library.js_interop) '../../boot/page_web.dart';
 
 /// Opens the variables manager: [streamId] null = my own variables, else
 /// that stream's owner's (read-only unless I own it). [createName]
@@ -36,8 +39,8 @@ Future<String?> showVariablesManager(
   String? focusVariableId,
 }) {
   final width = MediaQuery.sizeOf(context).width;
-  return showDialog<String>(
-    context: context,
+  return showAppDialog<String>(
+    context,
     builder: (_) => Dialog(
       insetPadding: EdgeInsets.symmetric(
         horizontal: width < 600 ? 8 : 40,
@@ -314,6 +317,7 @@ class _VariablesManagerState extends ConsumerState<VariablesManager> {
 
   void _startEdit(Variable v, _Edit what) {
     if (_busy || !_owner) return;
+    primeSoftKeyboard(decimal: what != _Edit.name);
     setState(() {
       _clearUndo();
       _editingId = v.id;
@@ -333,6 +337,7 @@ class _VariablesManagerState extends ConsumerState<VariablesManager> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       (what == _Edit.name ? _editNameFocus : _editValueFocus).requestFocus();
+      handoffSoftKeyboard();
     });
   }
 
@@ -603,8 +608,8 @@ class _VariablesManagerState extends ConsumerState<VariablesManager> {
   });
 
   Future<void> _editDescription(Variable v) async {
-    final text = await showDialog<String>(
-      context: context,
+    final text = await showAppDialog<String>(
+      context,
       builder: (_) => _DescriptionDialog(name: v.name, initial: v.description),
     );
     if (text == null || !mounted) return;

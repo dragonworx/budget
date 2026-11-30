@@ -16,6 +16,7 @@ import '../../widgets/confirm_dialog.dart';
 import '../events/editor_outcome.dart' show undoTipDuration;
 import '../timeline/stack_lanes.dart';
 import '../../widgets/app_menu_anchor.dart';
+import '../../widgets/app_dialog.dart';
 import '../../boot/page_stub.dart'
     if (dart.library.js_interop) '../../boot/page_web.dart';
 
@@ -71,8 +72,8 @@ Future<String?> showCategoriesManager(
   required bool canEdit,
 }) {
   final width = MediaQuery.sizeOf(context).width;
-  return showDialog<String>(
-    context: context,
+  return showAppDialog<String>(
+    context,
     builder: (_) => Dialog(
       insetPadding: EdgeInsets.symmetric(
         horizontal: width < 600 ? 8 : 40,
@@ -93,15 +94,8 @@ Future<String?> showCreateCategoryDialog(
   BuildContext context, {
   required String streamId,
 }) {
-  primeSoftKeyboard();
-  return showDialog<String>(
-    context: context,
-    animationStyle: instantSoftKeyboardOpen
-        ? const AnimationStyle(
-            duration: Duration.zero,
-            reverseDuration: Duration.zero,
-          )
-        : null,
+  return showAppDialog<String>(
+    context,
     builder: (_) => _CreateCategoryDialog(streamId: streamId),
   );
 }
@@ -360,6 +354,7 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
 
   void _startEdit(Category c) {
     if (_busy) return;
+    primeSoftKeyboard();
     setState(() {
       _editingId = c.id;
       _editName.text = c.name;
@@ -370,7 +365,9 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
       _editError = null;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _editFocus.requestFocus();
+      if (!mounted) return;
+      _editFocus.requestFocus();
+      handoffSoftKeyboard();
     });
   }
 

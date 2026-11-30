@@ -758,6 +758,7 @@ class _CategoryDropdownState extends State<CategoryDropdown> {
             leadingIcon: Icon(footer.icon, size: 18),
             onPressed: () {
               _holdMenu = false;
+              _menu.close();
               footer.onPressed();
             },
             child: Text(

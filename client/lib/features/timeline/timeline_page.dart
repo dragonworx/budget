@@ -52,6 +52,7 @@ import '../events/events_panel.dart';
 import 'balance_chart.dart';
 import 'trim.dart';
 import '../../widgets/confirm_dialog.dart';
+import '../../widgets/app_dialog.dart';
 import 'chart_geometry.dart';
 import 'combined.dart';
 import 'view_menu.dart';
@@ -468,8 +469,8 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
   /// Names and stores the goal request as a what-if (explicit button only).
   Future<void> _saveScenario(BuildContext context, GoalRequest req) async {
     final ctrl = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
+    final name = await showAppDialog<String>(
+      context,
       builder: (c) => AlertDialog(
         title: const Text('Save scenario'),
         content: TextField(

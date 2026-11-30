@@ -13,12 +13,13 @@ import '../../theme/app_theme.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/sharing_ui.dart';
 import '../../widgets/app_menu_anchor.dart';
+import '../../widgets/app_dialog.dart';
 
 /// Opens the share dialog for a stream. Resolves true when the user left
 /// it (callers navigate away).
 Future<bool> showShareDialog(BuildContext context, ShareTarget target) async {
-  final r = await showDialog<bool>(
-    context: context,
+  final r = await showAppDialog<bool>(
+    context,
     builder: (_) => ShareDialog(target: target),
   );
   return r ?? false;
@@ -265,7 +266,6 @@ class _ShareDialogState extends ConsumerState<ShareDialog> {
     ),
   );
 
-
   Widget _rolePicker({
     required Key key,
     required Role value,
@@ -444,9 +444,8 @@ class _ShareDialogState extends ConsumerState<ShareDialog> {
               builder: (context, controller, _) => IconButton(
                 tooltip: 'More for ${m.user.displayName}',
                 icon: const Icon(Icons.more_vert_rounded, size: 20),
-                onPressed: () => controller.isOpen
-                    ? controller.close()
-                    : controller.open(),
+                onPressed: () =>
+                    controller.isOpen ? controller.close() : controller.open(),
               ),
             )
           else

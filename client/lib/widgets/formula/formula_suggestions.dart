@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 import 'formula_style.dart';
+import '../app_dialog.dart';
 import 'variable_scope.dart';
 
 const double suggestionRowDesktop = 40;
@@ -253,8 +254,8 @@ Future<VariableValue?> showVariablePicker(
   required VariableScope scope,
   ValueListenable<VariableScope>? live,
   ValueChanged<String?>? onManage,
-}) => showDialog<VariableValue>(
-  context: context,
+}) => showAppDialog<VariableValue>(
+  context,
   builder: (context) => live == null
       ? _PickerDialog(scope: scope, onManage: onManage)
       : ValueListenableBuilder<VariableScope>(

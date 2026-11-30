@@ -31,6 +31,26 @@ class AppMenuAnchor extends StatefulWidget {
   /// dispatches the key to [Shortcuts] after [HardwareKeyboard] handlers.
   static bool escapeHandled = false;
 
+  /// Open [AppMenuAnchor] instances (the state object is the id).
+  static final Set<Object> _openIds = {};
+
+  /// True for the rest of the frame after the last open menu closes,
+  /// so [showAppDialog] can still wait for the trigger's focus restore.
+  static bool _closedThisFrame = false;
+
+  static bool get isAnyOpen => _openIds.isNotEmpty;
+  static bool get closedThisFrame => _closedThisFrame;
+
+  static void markOpened(Object id) => _openIds.add(id);
+
+  static void markClosed(Object id) {
+    if (!_openIds.remove(id)) return;
+    _closedThisFrame = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _closedThisFrame = false;
+    });
+  }
+
   const AppMenuAnchor({
     super.key,
     this.controller,
@@ -93,6 +113,7 @@ class _AppMenuAnchorState extends State<AppMenuAnchor>
     WidgetsBinding.instance.removeObserver(this);
     _unbindEscape();
     if (_vvHandle != null) offVisualViewportChange(_vvHandle!);
+    AppMenuAnchor.markClosed(this);
     super.dispose();
   }
 
@@ -140,9 +161,11 @@ class _AppMenuAnchorState extends State<AppMenuAnchor>
       useRootOverlay: true,
       consumeOutsideTaps: widget.consumeOutsideTaps,
       onOpen: () {
+        AppMenuAnchor.markOpened(this);
         widget.onOpen?.call();
       },
       onClose: () {
+        AppMenuAnchor.markClosed(this);
         widget.onClose?.call();
       },
       builder: widget.builder,

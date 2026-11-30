@@ -854,27 +854,35 @@ class _FormulaFieldState extends State<FormulaField> {
         ? '${label == null ? '' : '$label, '}formula ${f.text}, equals $preview'
         : null;
 
-    final textField = TextField(
-      controller: _c,
-      focusNode: _focus,
-      decoration: decoration,
-      keyboardType: widget.legacyKeyboardType,
-      textInputAction: widget.textInputAction,
-      textAlign: widget.textAlign,
-      autofocus: widget.autofocus,
-      readOnly: widget.readOnly,
-      enabled: widget.enabled,
-      autocorrect: !on,
-      enableSuggestions: !on,
-      smartDashesType: on ? SmartDashesType.disabled : SmartDashesType.enabled,
-      smartQuotesType: on ? SmartQuotesType.disabled : SmartQuotesType.enabled,
-      enableIMEPersonalizedLearning: !on,
-      inputFormatters: on || widget.legacyFormatters.isEmpty
-          ? null
-          : widget.legacyFormatters,
-      onChanged: (_) => _changed(),
-      onEditingComplete: on ? _onEditingComplete : null,
-      onSubmitted: _onSubmitted,
+    final textField = Listener(
+      behavior: HitTestBehavior.deferToChild,
+      onPointerDown: (_) => onSoftKeyboardFieldPointer(),
+      child: TextField(
+        controller: _c,
+        focusNode: _focus,
+        decoration: decoration,
+        keyboardType: widget.legacyKeyboardType,
+        textInputAction: widget.textInputAction,
+        textAlign: widget.textAlign,
+        autofocus: widget.autofocus,
+        readOnly: widget.readOnly,
+        enabled: widget.enabled,
+        autocorrect: !on,
+        enableSuggestions: !on,
+        smartDashesType: on
+            ? SmartDashesType.disabled
+            : SmartDashesType.enabled,
+        smartQuotesType: on
+            ? SmartQuotesType.disabled
+            : SmartQuotesType.enabled,
+        enableIMEPersonalizedLearning: !on,
+        inputFormatters: on || widget.legacyFormatters.isEmpty
+            ? null
+            : widget.legacyFormatters,
+        onChanged: (_) => _changed(),
+        onEditingComplete: on ? _onEditingComplete : null,
+        onSubmitted: _onSubmitted,
+      ),
     );
 
     _markEntry();

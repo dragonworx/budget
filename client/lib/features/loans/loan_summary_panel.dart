@@ -12,6 +12,7 @@ import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/confirm_dialog.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/formula/formula_field.dart';
 import '../../widgets/stream_picker.dart';
 import '../timeline/occurrence_info.dart' show ordinal;
@@ -106,8 +107,8 @@ class _LoanSummaryPanelState extends ConsumerState<LoanSummaryPanel> {
   Future<void> _setUp() async {
     final first = s.firstRepaymentDate ?? s.startDate;
     final m = s.minimums.firstOrNull;
-    final r = await showDialog<_SetupResult>(
-      context: context,
+    final r = await showAppDialog<_SetupResult>(
+      context,
       builder: (_) => _SetupRepaymentsDialog(
         loanStreamId: widget.streamId,
         amount: m?.amount ?? Decimal.zero,
