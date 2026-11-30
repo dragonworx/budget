@@ -128,7 +128,7 @@ void main() {
   });
 
   testWidgets('New stream: Name is focused on open and the soft keyboard is '
-      'primed inside the tap; Edit stream does neither', (tester) async {
+      'primed inside the tap; Edit stream does the same', (tester) async {
     final before = page.primeSoftKeyboardCalls;
     await _open(tester, onSave: (a) async => a);
     expect(page.primeSoftKeyboardCalls, before + 1);
@@ -152,8 +152,15 @@ void main() {
     );
     final primed = page.primeSoftKeyboardCalls;
     await _open(tester, existing: existing, onSave: (a) async => a);
-    expect(page.primeSoftKeyboardCalls, primed);
+    expect(page.primeSoftKeyboardCalls, primed + 1);
     expect(find.text('Currency Scale'), findsOneWidget);
+    final editName = tester.widget<TextField>(
+      find.byKey(const ValueKey('stream-name')),
+    );
+    expect(editName.focusNode?.hasFocus, isTrue);
+    tester.testTextInput.enterText('Main 2');
+    await tester.pump();
+    expect(editName.controller?.text, 'Main 2');
   });
 
   testWidgets('New stream: focus taken away while it opens (a closing menu) '
