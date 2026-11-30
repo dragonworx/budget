@@ -545,7 +545,7 @@ class _BalanceChartState extends State<BalanceChart>
     _dtFrom = _dtTo = _dtBase = null;
   }
 
-  /// Post-release pan glide: 1.5s ease-out cubic from the release velocity.
+  /// Post-release pan glide: 2s ease-out cubic from the release velocity.
   late final AnimationController _inertiaAnim = AnimationController(
     vsync: this,
     duration: panInertiaDuration,

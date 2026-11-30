@@ -21,9 +21,9 @@ void main() {
       );
     });
 
-    test('displacement lasts exactly 1.5s and then stops', () {
+    test('displacement lasts exactly 2s and then stops', () {
       const v = 300.0;
-      const d = 1.5;
+      const d = 2.0;
       expect(panInertiaDisplacement(velocity: v, t: 0, duration: d), 0);
       final atEnd = panInertiaDisplacement(velocity: v, t: d, duration: d);
       expect(atEnd, closeTo(v * d / 3, 1e-9));
@@ -141,23 +141,23 @@ void main() {
             ) as dynamic).debugPanInertiaRunning
             as bool;
 
-    testWidgets('a fast horizontal fling keeps panning and stops at 1.5s', (
+    testWidgets('a fast horizontal fling keeps panning and stops at 2s', (
       tester,
     ) async {
       await pump(tester);
       await fling(tester, plotPoint(tester));
       expect(inertiaRunning(tester), isTrue);
       final atRelease = currentStart(tester);
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 500));
       final mid = currentStart(tester);
       expect(dayCoord(mid), greaterThan(dayCoord(atRelease)));
-      await tester.pump(const Duration(milliseconds: 1100)); // 1.5s total
+      await tester.pump(const Duration(milliseconds: 1500)); // 2s total
       expect(inertiaRunning(tester), isFalse);
       final stopped = currentStart(tester);
       expect(dayCoord(stopped), greaterThan(dayCoord(mid)));
       await tester.pump(const Duration(milliseconds: 400));
       expect(currentStart(tester), stopped);
-      // Travel matches the 1.5s displacement, in the fling direction.
+      // Travel matches the 2s displacement, in the fling direction.
       expect(dayCoord(stopped), greaterThan(dayCoord(atRelease)));
     });
 
@@ -181,7 +181,7 @@ void main() {
       await tester.pump();
       expect(inertiaRunning(tester), isFalse);
       final atRelease = currentStart(tester);
-      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pump(const Duration(milliseconds: 2000));
       expect(currentStart(tester), atRelease);
     });
 
@@ -204,7 +204,7 @@ void main() {
       // The cancel press was a tap (no drag), not a new fling.
     });
 
-    testWidgets('a vertical fling carries the balance axis and stops at 1.5s', (
+    testWidgets('a vertical fling carries the balance axis and stops at 2s', (
       tester,
     ) async {
       await pump(tester);
@@ -214,10 +214,10 @@ void main() {
       await fling(tester, plotPoint(tester), perStep: const Offset(0, 40));
       expect(inertiaRunning(tester), isTrue);
       final atReleaseY = yOf();
-      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 500));
       final mid = yOf();
       expect(mid.min, greaterThan(atReleaseY.min));
-      await tester.pump(const Duration(milliseconds: 1100));
+      await tester.pump(const Duration(milliseconds: 1500)); // 2s total
       expect(inertiaRunning(tester), isFalse);
       final stopped = yOf();
       expect(stopped.min, greaterThan(mid.min));

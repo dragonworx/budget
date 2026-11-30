@@ -373,7 +373,7 @@ BalanceExtents panBalanceRange(
 
 /// How long a post-release pan glide lasts: velocity eases to a stop in
 /// exactly this time, not open-ended friction that can run longer.
-const Duration panInertiaDuration = Duration(milliseconds: 1500);
+const Duration panInertiaDuration = Duration(milliseconds: 2000);
 
 /// Window of recent pointer samples used to estimate release velocity.
 const Duration panInertiaSampleWindow = Duration(milliseconds: 80);
@@ -395,7 +395,7 @@ double panInertiaEase(double t) {
 double panInertiaDisplacement({
   required double velocity,
   required double t,
-  double duration = 1.5,
+  double duration = 2.0,
 }) {
   if (duration <= 0 || t <= 0 || velocity == 0) return 0;
   final u = t >= duration ? duration : t;
