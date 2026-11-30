@@ -545,6 +545,107 @@ class _BalanceChartState extends State<BalanceChart>
     _dtFrom = _dtTo = _dtBase = null;
   }
 
+  /// Post-release pan glide: 1.5s ease-out cubic from the release velocity.
+  late final AnimationController _inertiaAnim = AnimationController(
+    vsync: this,
+    duration: panInertiaDuration,
+  )..addListener(_tickPanInertia);
+
+  DateTime? _inertiaFromStart;
+  BalanceExtents? _inertiaFromY;
+  double _inertiaDaysPerSec = 0;
+  double _inertiaBalPerSec = 0;
+  bool _inertiaApplying = false;
+  DateTime? _inertiaSentStart;
+  double? _inertiaSentDays;
+  final List<(Duration time, Offset pos)> _panSamples = [];
+
+  /// Test hook: the glide is in flight.
+  @visibleForTesting
+  bool get debugPanInertiaRunning => _inertiaAnim.isAnimating;
+
+  void _tickPanInertia() {
+    final from = _inertiaFromStart;
+    if (from == null || !mounted) return;
+    final elapsed =
+        (_inertiaAnim.lastElapsedDuration ?? Duration.zero).inMicroseconds /
+        1e6;
+    final duration = panInertiaDuration.inMilliseconds / 1000;
+    final days = panInertiaDisplacement(
+      velocity: _inertiaDaysPerSec,
+      t: elapsed,
+      duration: duration,
+    );
+    if (_inertiaFromY != null && _inertiaBalPerSec != 0) {
+      final shift = panInertiaDisplacement(
+        velocity: _inertiaBalPerSec,
+        t: elapsed,
+        duration: duration,
+      );
+      final y = _inertiaFromY!;
+      // Avoid _setYRange here: it also clears tips / stops the double-tap
+      // zoom on every tick. Just move the window.
+      setState(() => _yRange = BalanceExtents(y.min + shift, y.max + shift));
+      _queueYReport();
+    }
+    if (_inertiaDaysPerSec != 0) {
+      final nextStart = addDays(from, days);
+      _inertiaSentStart = nextStart;
+      _inertiaSentDays = widget.visibleDays;
+      _inertiaApplying = true;
+      widget.onViewportChanged(nextStart, widget.visibleDays);
+      _inertiaApplying = false;
+    }
+    if (elapsed >= duration || _inertiaAnim.isCompleted) {
+      if (_inertiaAnim.isAnimating) _inertiaAnim.stop();
+      _nudgePaint();
+      _clearPanInertiaState();
+    }
+  }
+
+  void _clearPanInertiaState() {
+    _inertiaFromStart = null;
+    _inertiaFromY = null;
+    _inertiaDaysPerSec = 0;
+    _inertiaBalPerSec = 0;
+    _inertiaSentStart = null;
+    _inertiaSentDays = null;
+  }
+
+  /// Stops a glide and leaves the view where it is.
+  void _stopPanInertia() {
+    if (_inertiaAnim.isAnimating) _inertiaAnim.stop();
+    _clearPanInertiaState();
+  }
+
+  void _startPanInertia(Offset pxPerSec) {
+    _stopPanInertia();
+    final layout = _layout;
+    final width = layout.plot.width;
+    final height = layout.plot.height;
+    if (width <= 0) return;
+    final v = panInertiaVelocityPx(pxPerSec);
+    if (v == Offset.zero) return;
+    // Same mapping as a live drag: days = -dx / width * visibleDays,
+    // balance shift = dy / height * span.
+    _inertiaFromStart = widget.viewStart;
+    _inertiaDaysPerSec = -v.dx / width * widget.visibleDays;
+    _inertiaFromY = v.dy == 0 ? null : _yRange;
+    _inertiaBalPerSec = (_inertiaFromY != null && height > 0)
+        ? v.dy / height * (_inertiaFromY!.max - _inertiaFromY!.min)
+        : 0;
+    _nudgePaint();
+    _inertiaAnim.forward(from: 0);
+  }
+
+  void _recordPanSample(Duration time, Offset pos) {
+    _panSamples.add((time, pos));
+    final cut = time - panInertiaSampleWindow;
+    while (_panSamples.length > 1 && _panSamples.first.$1 < cut) {
+      _panSamples.removeAt(0);
+    }
+  }
+
   /// Second tap of a double-tap at [pos]: zoom (never creates or edits).
   void _doubleTapZoom(Offset pos) {
     final layout = _layout;
@@ -849,6 +950,20 @@ class _BalanceChartState extends State<BalanceChart>
       // only closing its card clears it.
       _clearTip();
       if (_mode != _Gesture.pick) _clearPin();
+      // Our own glide also updates the view: don't cancel that mid-flight.
+      final ours =
+          _inertiaApplying ||
+          (_inertiaSentStart != null &&
+              widget.viewStart == _inertiaSentStart &&
+              widget.visibleDays == _inertiaSentDays);
+      if (!ours) _stopPanInertia();
+    }
+    if (oldWidget.fitToken != widget.fitToken ||
+        oldWidget.selectDayToken != widget.selectDayToken ||
+        oldWidget.yRestoreToken != widget.yRestoreToken ||
+        oldWidget.dataEditToken != widget.dataEditToken ||
+        oldWidget.highlightEvent != widget.highlightEvent) {
+      _stopPanInertia();
     }
     // After the clear above: the jump that comes with it must not dismiss.
     final select = widget.selectDay;
@@ -1063,6 +1178,7 @@ class _BalanceChartState extends State<BalanceChart>
     _groupTip.dispose();
     _nudgeTimer?.cancel();
     _dtAnim.dispose();
+    _inertiaAnim.dispose();
     _switchTimer?.cancel();
     _hoverDay.dispose();
     _hoverDots.dispose();
@@ -1096,6 +1212,8 @@ class _BalanceChartState extends State<BalanceChart>
     final touch = event.kind != PointerDeviceKind.mouse;
     _touchUi = touch;
     if (!touch && (event.buttons & kPrimaryButton) == 0) return;
+    _stopPanInertia();
+    _panSamples.clear();
     _stopDoubleTap();
     _down[event.pointer] = event.localPosition;
     // Any press on the chart (its bubble sits above and keeps its own)
@@ -1392,6 +1510,7 @@ class _BalanceChartState extends State<BalanceChart>
       _mode = _Gesture.pinch;
       _dragged = true;
     });
+    _stopPanInertia();
     _clearStepTip();
   }
 
@@ -1450,6 +1569,7 @@ class _BalanceChartState extends State<BalanceChart>
 
     final width = _layout.plot.width;
     if (width <= 0) return;
+    _recordPanSample(event.timeStamp, event.localPosition);
     final days = -dx / width * _originDays;
     final originY = _originY;
     if (originY != null) {
@@ -1531,7 +1651,11 @@ class _BalanceChartState extends State<BalanceChart>
       return;
     }
     if (event.pointer != _pointer) return;
-    _finishPointer(event.localPosition, vertexHitRadius(event.kind));
+    _finishPointer(
+      event.localPosition,
+      vertexHitRadius(event.kind),
+      timeStamp: event.timeStamp,
+    );
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
@@ -1581,13 +1705,24 @@ class _BalanceChartState extends State<BalanceChart>
     });
   }
 
-  void _finishPointer(Offset localPosition, [double hitRadius = 18]) {
+  void _finishPointer(
+    Offset localPosition,
+    double hitRadius, {
+    Duration? timeStamp,
+  }) {
     _holdTimer?.cancel();
     final mode = _mode;
     final dragged = _dragged;
     final longPress = _longPressTip;
     final dismiss = _dismissPress;
     _dismissPress = false;
+    if (timeStamp != null && mode == _Gesture.pan && dragged) {
+      _recordPanSample(timeStamp, localPosition);
+    }
+    final releaseVelocity = mode == _Gesture.pan && dragged && !longPress
+        ? panReleaseVelocityPxPerSec(_panSamples)
+        : null;
+    _panSamples.clear();
     if (mode == _Gesture.select) {
       setState(() => _selecting = false);
       _reset();
@@ -1603,6 +1738,9 @@ class _BalanceChartState extends State<BalanceChart>
       return;
     }
     _reset();
+    if (releaseVelocity != null) {
+      _startPanInertia(releaseVelocity);
+    }
     // A tap outside the band / card keeps the selection (it clears only
     // via its card's close button) and still never shows dot info.
     if (dismiss && !dragged) return;
@@ -1841,6 +1979,7 @@ class _BalanceChartState extends State<BalanceChart>
   /// With Cmd, Option or Ctrl: scales about the pointer ([_scaleAtPointer]).
   void _handleScroll(PointerSignalEvent event) {
     if (event is! PointerScrollEvent || _pointer != null) return;
+    _stopPanInertia();
     var dx = event.scrollDelta.dx;
     var dy = event.scrollDelta.dy;
     final plot = _layout.plot;
@@ -1912,6 +2051,7 @@ class _BalanceChartState extends State<BalanceChart>
   /// the $ axis about the pointer's y.
   void _handleScale(PointerSignalEvent event) {
     if (event is! PointerScaleEvent || _pointer != null) return;
+    _stopPanInertia();
     final scale = event.scale;
     if (scale <= 0 || scale == 1) return;
     _nudgePaint();
@@ -1946,10 +2086,14 @@ class _BalanceChartState extends State<BalanceChart>
       return KeyEventResult.handled;
     }
     final span = widget.visibleDays;
-    void pan(double fraction) => widget.onViewportChanged(
-      addDays(widget.viewStart, span * fraction),
-      span,
-    );
+    void pan(double fraction) {
+      _stopPanInertia();
+      widget.onViewportChanged(
+        addDays(widget.viewStart, span * fraction),
+        span,
+      );
+    }
+
     final center = _layout.plot.center.dx;
     final range = _ensureYRange();
     if (range != null &&
@@ -1961,6 +2105,7 @@ class _BalanceChartState extends State<BalanceChart>
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyF) {
+      _stopPanInertia();
       _fitY();
       return KeyEventResult.handled;
     }
@@ -1973,12 +2118,14 @@ class _BalanceChartState extends State<BalanceChart>
         widget.onFitRequested != null &&
         !HardwareKeyboard.instance.isControlPressed &&
         !HardwareKeyboard.instance.isMetaPressed) {
+      _stopPanInertia();
       widget.onFitRequested!(fitMode);
       return KeyEventResult.handled;
     }
     if (widget.onShift != null &&
         (key == LogicalKeyboardKey.bracketLeft ||
             key == LogicalKeyboardKey.bracketRight)) {
+      _stopPanInertia();
       widget.onShift!(key == LogicalKeyboardKey.bracketLeft ? -1 : 1);
       return KeyEventResult.handled;
     }
@@ -1989,11 +2136,13 @@ class _BalanceChartState extends State<BalanceChart>
     } else if (key == LogicalKeyboardKey.equal ||
         key == LogicalKeyboardKey.add ||
         key == LogicalKeyboardKey.numpadAdd) {
+      _stopPanInertia();
       widget.onZoomStep != null
           ? widget.onZoomStep!(-1)
           : _zoomAt(center, 1 / zoomStep);
     } else if (key == LogicalKeyboardKey.minus ||
         key == LogicalKeyboardKey.numpadSubtract) {
+      _stopPanInertia();
       widget.onZoomStep != null
           ? widget.onZoomStep!(1)
           : _zoomAt(center, zoomStep);
@@ -2004,6 +2153,7 @@ class _BalanceChartState extends State<BalanceChart>
   }
 
   void _zoomAt(double localDx, double factor) {
+    _stopPanInertia();
     final layout = _layout;
     final width = layout.plot.width;
     if (width <= 0 || factor <= 0) return;

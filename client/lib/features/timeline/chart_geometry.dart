@@ -371,6 +371,73 @@ BalanceExtents panBalanceRange(
   return BalanceExtents(range.min + shift, range.max + shift);
 }
 
+/// How long a post-release pan glide lasts: velocity eases to a stop in
+/// exactly this time, not open-ended friction that can run longer.
+const Duration panInertiaDuration = Duration(milliseconds: 1500);
+
+/// Window of recent pointer samples used to estimate release velocity.
+const Duration panInertiaSampleWindow = Duration(milliseconds: 80);
+
+/// A release slower than this (logical px / second) does not glide, so a
+/// careful stop does not drift.
+const double panInertiaMinVelocityPx = 180;
+
+/// Ease-out cubic on 0..1: starts at full speed and is stopped at 1.
+double panInertiaEase(double t) {
+  final x = t.clamp(0.0, 1.0);
+  final u = 1 - x;
+  return 1 - u * u * u;
+}
+
+/// Distance travelled at time [t] (seconds) for a release [velocity]
+/// (units / second) over [duration] seconds. The ease-out cubic's initial
+/// speed is [velocity], and motion is finished at [duration].
+double panInertiaDisplacement({
+  required double velocity,
+  required double t,
+  double duration = 1.5,
+}) {
+  if (duration <= 0 || t <= 0 || velocity == 0) return 0;
+  final u = t >= duration ? duration : t;
+  // s(u) = D * ease(u/T), s'(0) = 3D/T = velocity  =>  D = velocity * T / 3.
+  return velocity * duration / 3 * panInertiaEase(u / duration);
+}
+
+/// Zeroes any axis whose speed is below [min], so a mostly-horizontal
+/// flick does not also drift vertically (and vice versa).
+Offset panInertiaVelocityPx(
+  Offset pxPerSec, {
+  double min = panInertiaMinVelocityPx,
+}) {
+  return Offset(
+    pxPerSec.dx.abs() < min ? 0 : pxPerSec.dx,
+    pxPerSec.dy.abs() < min ? 0 : pxPerSec.dy,
+  );
+}
+
+/// Release velocity in px/s from recent pointer samples (oldest first).
+/// Uses the last [panInertiaSampleWindow] of the list. Null when there
+/// is not enough time span to estimate.
+Offset? panReleaseVelocityPxPerSec(
+  List<(Duration time, Offset pos)> samples, {
+  Duration window = panInertiaSampleWindow,
+}) {
+  if (samples.length < 2) return null;
+  final end = samples.last;
+  final cut = end.$1 - window;
+  var i = 0;
+  while (i < samples.length - 1 && samples[i].$1 < cut) {
+    i++;
+  }
+  final start = samples[i];
+  final dt = (end.$1 - start.$1).inMicroseconds / 1e6;
+  if (dt < 0.008) return null;
+  return Offset(
+    (end.$2.dx - start.$2.dx) / dt,
+    (end.$2.dy - start.$2.dy) / dt,
+  );
+}
+
 /// Vertical view [range] scaled by [factor] (>1 zooms out) around the balance
 /// at [anchorFraction] of the range (0 = bottom, 1 = top), which stays put.
 BalanceExtents zoomBalanceRange(
