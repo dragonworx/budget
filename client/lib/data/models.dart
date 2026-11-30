@@ -1623,6 +1623,12 @@ const int maxCategoryNameLength = 60;
 String normalizeCategoryName(String raw) =>
     titleCaseCategoryName(raw.trim().replaceAll(RegExp(r'\s+'), ' '));
 
+/// [raw] as the server stores a new or renamed stream: trimmed, inner
+/// runs of spaces collapsed, then Title Case per word. Existing names
+/// are not rewritten until the stream is renamed.
+String normalizeStreamName(String raw) =>
+    titleCaseCategoryName(raw.trim().replaceAll(RegExp(r'\s+'), ' '));
+
 /// Title-case a category name that is already trimmed and single-spaced.
 ///
 /// Uppercases the first letter of each space-separated word, and the

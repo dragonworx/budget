@@ -5,6 +5,13 @@ import 'package:postgres/postgres.dart' hide Pool;
 import 'package:uuid/uuid.dart';
 
 import '../domain/models.dart';
+import '../domain/title_case.dart';
+
+String _requireStreamName(String raw) {
+  final v = titleCaseTrimmedName(raw);
+  if (v.isEmpty) throw const FormatException('name is required');
+  return v;
+}
 
 Map<String, dynamic>? _jsonMap(Object? v) => v == null
     ? null
@@ -232,7 +239,7 @@ class StreamRepo {
       parameters: {
         'id': id,
         'ownerId': ownerId,
-        'name': name,
+        'name': _requireStreamName(name),
         'seedBalance': seedBalance.toString(),
         'seedDate': DateTime.utc(seedDate.year, seedDate.month, seedDate.day),
         'lossThreshold': lossThreshold.toString(),
@@ -292,7 +299,7 @@ class StreamRepo {
       '''),
       parameters: {
         'id': id,
-        'name': name ?? existing.name,
+        'name': name != null ? _requireStreamName(name) : existing.name,
         'seedBalance': (seedBalance ?? existing.seedBalance).toString(),
         'lossThreshold': (lossThreshold ?? existing.lossThreshold).toString(),
         'seedDate': seedDate == null

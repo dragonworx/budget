@@ -2,6 +2,7 @@ import 'package:postgres/postgres.dart';
 
 import '../auth/authz.dart' show uuidRe;
 import '../domain/models.dart';
+import '../domain/title_case.dart';
 import 'trim_batch_repo.dart';
 
 /// Longest category name.
@@ -34,7 +35,7 @@ class CategoryConstraintException implements Exception {
 /// when blank or too long.
 String normalizeCategoryName(Object? raw) {
   if (raw is! String) throw CategoryNameException('name is required');
-  final v = titleCaseCategoryName(raw.trim().replaceAll(RegExp(r'\s+'), ' '));
+  final v = titleCaseTrimmedName(raw);
   if (v.isEmpty) throw CategoryNameException('name is required');
   if (v.length > maxCategoryNameLength) {
     throw CategoryNameException(
@@ -45,34 +46,9 @@ String normalizeCategoryName(Object? raw) {
 
 /// Title-case a category name that is already trimmed and single-spaced.
 ///
-/// Uppercases the first letter of each space-separated word, and the
-/// letter after '-' or '/'. A word that already contains an uppercase
-/// letter (AGL, eBay, iCloud) is left untouched. Never lowercases.
-String titleCaseCategoryName(String name) {
-  if (name.isEmpty) return name;
-  return name.split(' ').map(_titleCaseCategoryWord).join(' ');
-}
-
-String _titleCaseCategoryWord(String word) {
-  if (word.isEmpty) return word;
-  for (final r in word.runes) {
-    final c = String.fromCharCode(r);
-    if (c != c.toLowerCase()) return word;
-  }
-  final buf = StringBuffer();
-  var cap = true;
-  for (final r in word.runes) {
-    final c = String.fromCharCode(r);
-    if (cap && c != c.toUpperCase()) {
-      buf.write(c.toUpperCase());
-      cap = false;
-    } else {
-      buf.write(c);
-      cap = c == '-' || c == '/';
-    }
-  }
-  return buf.toString();
-}
+/// Delegates to the shared [titleCaseName] helper (also used for stream
+/// names).
+String titleCaseCategoryName(String name) => titleCaseName(name);
 
 bool isSyncName(String name) => name.trim().toLowerCase() == 'sync';
 

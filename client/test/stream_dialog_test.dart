@@ -54,6 +54,48 @@ void main() {
     expect((await result)?.id, 'new-id');
   });
 
+  testWidgets('create and rename title-case the name like categories', (
+    tester,
+  ) async {
+    BudgetStream? draft;
+    final result = await _open(
+      tester,
+      onSave: (a) async {
+        draft = a;
+        return a.copyWith(id: 'new-id');
+      },
+    );
+    await tester.enterText(find.byType(TextField).first, 'holiday fund');
+    await tester.tap(find.byKey(const ValueKey('stream-save')));
+    await tester.pumpAndSettle();
+    expect(draft?.name, 'Holiday Fund');
+    expect((await result)?.name, 'Holiday Fund');
+
+    BudgetStream? renamed;
+    final existing = BudgetStream(
+      id: 'a1',
+      name: 'QA Title Case',
+      seedBalance: Decimal.zero,
+      seedDate: DateTime(2026, 10, 16),
+      lossThreshold: Decimal.zero,
+    );
+    await _open(
+      tester,
+      existing: existing,
+      onSave: (a) async {
+        renamed = a;
+        return a;
+      },
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('stream-name')),
+      '  holiday   FUND ',
+    );
+    await tester.tap(find.byKey(const ValueKey('stream-save')));
+    await tester.pumpAndSettle();
+    expect(renamed?.name, 'Holiday FUND');
+  });
+
   testWidgets('a failed save keeps the dialog open with the error', (
     tester,
   ) async {

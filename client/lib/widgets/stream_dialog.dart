@@ -422,7 +422,9 @@ class _StreamDialogState extends State<StreamDialog> {
   bool _validate() {
     final seed = _seedBalance.formula, loss = _lossThreshold.formula;
     setState(() {
-      _nameError = _name.text.trim().isEmpty ? 'Enter a name' : null;
+      _nameError = normalizeStreamName(_name.text).isEmpty
+          ? 'Enter a name'
+          : null;
       // The specs carry today's messages (blank threshold = 0).
       _balanceError = seed.message;
       _lossError = loss.message;
@@ -443,7 +445,7 @@ class _StreamDialogState extends State<StreamDialog> {
   Future<void> _submit() async {
     _submitted = true;
     if (!_validate()) return;
-    final name = _name.text.trim();
+    final name = normalizeStreamName(_name.text);
     final balance = _seedBalance.formula.value!;
     final lossThreshold = _lossThreshold.formula.value ?? Decimal.zero;
     final existing = widget.existing;
