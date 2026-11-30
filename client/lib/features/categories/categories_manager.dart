@@ -16,6 +16,8 @@ import '../../widgets/confirm_dialog.dart';
 import '../events/editor_outcome.dart' show undoTipDuration;
 import '../timeline/stack_lanes.dart';
 import '../../widgets/app_menu_anchor.dart';
+import '../../boot/page_stub.dart'
+    if (dart.library.js_interop) '../../boot/page_web.dart';
 
 /// Random generator for a new category's default colour (tests set it).
 math.Random? categoryColorRandom;
@@ -82,6 +84,157 @@ Future<String?> showCategoriesManager(
       ),
     ),
   );
+}
+
+/// Compact create-category dialog used by the transaction editor.
+/// Resolves to the new category's id, or null if cancelled. The name is
+/// Title Cased on save.
+Future<String?> showCreateCategoryDialog(
+  BuildContext context, {
+  required String streamId,
+}) {
+  primeSoftKeyboard();
+  return showDialog<String>(
+    context: context,
+    animationStyle: instantSoftKeyboardOpen
+        ? const AnimationStyle(
+            duration: Duration.zero,
+            reverseDuration: Duration.zero,
+          )
+        : null,
+    builder: (_) => _CreateCategoryDialog(streamId: streamId),
+  );
+}
+
+class _CreateCategoryDialog extends ConsumerStatefulWidget {
+  const _CreateCategoryDialog({required this.streamId});
+
+  final String streamId;
+
+  @override
+  ConsumerState<_CreateCategoryDialog> createState() =>
+      _CreateCategoryDialogState();
+}
+
+class _CreateCategoryDialogState extends ConsumerState<_CreateCategoryDialog> {
+  final _name = TextEditingController();
+  final _focus = FocusNode(debugLabel: 'create category name');
+  String? _color;
+  String? _error;
+  var _busy = false;
+
+  List<Category> get _list =>
+      ref.watch(categoriesProvider(widget.streamId)).valueOrNull ??
+      const <Category>[];
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  String? _problem(String v) =>
+      v.trim().isEmpty ? null : categoryNameProblem(v, _list);
+
+  bool get _valid =>
+      _name.text.trim().isNotEmpty && _problem(_name.text) == null;
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    final name = normalizeCategoryName(_name.text);
+    final problem = categoryNameProblem(_name.text, _list);
+    if (problem != null) {
+      setState(() => _error = problem);
+      _focus.requestFocus();
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final c = await ref
+          .read(categoriesProvider(widget.streamId).notifier)
+          .create(name, color: _color ?? pickCategoryColor(_list));
+      if (!mounted) return;
+      Navigator.of(context).pop(c.id);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e is ApiException && e.statusCode == 409
+            ? 'That name is taken'
+            : friendlyError(e);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = _color ??= pickCategoryColor(_list);
+    return AlertDialog(
+      key: const ValueKey('create-category-dialog'),
+      title: const Text('Create category'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              _ColorDotMenu(
+                key: const ValueKey('create-category-color'),
+                color: color,
+                size: 40,
+                onPicked: (c) => setState(() => _color = c),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('create-category-name'),
+                  controller: _name,
+                  focusNode: _focus,
+                  autofocus: true,
+                  maxLength: maxCategoryNameLength,
+                  textInputAction: TextInputAction.done,
+                  onChanged: (v) => setState(() => _error = _problem(v)),
+                  onSubmitted: (_) {
+                    if (_valid) _submit();
+                  },
+                  decoration: const InputDecoration(
+                    labelText: 'Name',
+                    hintText: 'Category name',
+                    counterText: '',
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                _error!,
+                key: const ValueKey('create-category-error'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('create-category-cancel'),
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const ValueKey('create-category-save'),
+          onPressed: _busy || !_valid ? null : _submit,
+          child: const Text('Create'),
+        ),
+      ],
+    );
+  }
 }
 
 /// The category manager: a table of this stream's categories. Columns:
@@ -1682,17 +1835,18 @@ class _DashedPillPainter extends CustomPainter {
 }
 
 /// The editor's category picker: one full-width [CategoryDropdown] (pick
-/// one; categories are made and changed in the manager, reached from the
-/// menu's last row, "Manage categories…"). With none yet, the field is a
-/// "Create a category" prompt that opens the manager. Read-only
-/// ([enabled] false): the chosen category, no menu.
+/// one; the menu's last row is "Create category"). With none yet, the
+/// field is a "Create a category" prompt. Both open the create dialog
+/// and, on accept, select the new category. Managing is on the stream
+/// menu, not here. Read-only ([enabled] false): the chosen category, no
+/// menu.
 class CategoryPicker extends ConsumerWidget {
   const CategoryPicker({
     super.key,
     required this.streamId,
     required this.selectedId,
     required this.onSelected,
-    required this.onManage,
+    required this.onCreate,
     this.enabled = true,
     this.errorText,
   });
@@ -1700,7 +1854,7 @@ class CategoryPicker extends ConsumerWidget {
   final String streamId;
   final String? selectedId;
   final ValueChanged<Category> onSelected;
-  final VoidCallback onManage;
+  final VoidCallback onCreate;
   final bool enabled;
   final String? errorText;
 
@@ -1711,8 +1865,8 @@ class CategoryPicker extends ConsumerWidget {
     final list = async.valueOrNull ?? const <Category>[];
     final Widget field;
     if (list.isEmpty) {
-      // Loading, or none yet: a prompt field (opens the manager to create
-      // one), plain text for viewers.
+      // Loading, or none yet: a prompt field (opens the create dialog),
+      // plain text for viewers.
       final loading = async.isLoading && async.valueOrNull == null;
       final create = enabled && !loading;
       field = Semantics(
@@ -1723,7 +1877,7 @@ class CategoryPicker extends ConsumerWidget {
             create ? 'editor-create-category' : 'editor-category-empty',
           ),
           borderRadius: BorderRadius.circular(12),
-          onTap: create ? onManage : null,
+          onTap: create ? onCreate : null,
           child: InputDecorator(
             decoration: InputDecoration(
               labelText: 'Category',
@@ -1785,12 +1939,14 @@ class CategoryPicker extends ConsumerWidget {
                   .read(categoryFavoritesProvider(streamId).notifier)
                   .toggle(c.id)
             : null,
-        footer: CategoryDropdownAction(
-          key: const ValueKey('editor-manage-categories'),
-          icon: Icons.tune_rounded,
-          label: 'Manage categories…',
-          onPressed: onManage,
-        ),
+        footer: enabled
+            ? CategoryDropdownAction(
+                key: const ValueKey('editor-create-category-item'),
+                icon: Icons.add_rounded,
+                label: 'Create category',
+                onPressed: onCreate,
+              )
+            : null,
       );
     }
     return KeyedSubtree(key: const ValueKey('editor-category'), child: field);

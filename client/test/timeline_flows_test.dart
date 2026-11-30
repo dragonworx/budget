@@ -2179,7 +2179,7 @@ void main() {
       expect(find.byKey(const ValueKey('more-share')), findsOneWidget);
       expect(find.text('Import events'), findsOneWidget);
       expect(find.text('Gestures & shortcuts'), findsNothing);
-      expect(find.text('Manage categories…'), findsNothing);
+      expect(find.text('Manage categories…'), findsOneWidget);
       expect(find.text('Edit variables'), findsNothing);
       expect(find.byKey(const ValueKey('more-categories')), findsOneWidget);
       // Events is never duplicated in More.

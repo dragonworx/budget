@@ -573,7 +573,11 @@ class _StreamCardState extends ConsumerState<_StreamCard> {
                     key: const ValueKey('stream-categories'),
                     leadingIcon: const CategoryMenuGlyph(size: 18),
                     onPressed: widget.onCategories,
-                    child: const Text('Categories'),
+                    child: Text(
+                      stream.role.canEdit
+                          ? 'Manage categories…'
+                          : 'View categories…',
+                    ),
                   ),
                   if (stream.role.canEdit || widget.canDelete)
                     const Divider(height: 8),

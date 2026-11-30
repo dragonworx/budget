@@ -143,7 +143,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('stream-actions-a1')));
     await tester.pumpAndSettle();
     expect(find.text('Stream settings'), findsOneWidget);
-    expect(find.text('Categories'), findsOneWidget);
+    expect(find.text('Manage categories…'), findsOneWidget);
   });
 
   testWidgets('list rows do not overflow at 320px or in landscape', (

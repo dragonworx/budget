@@ -438,7 +438,7 @@ void main() {
       expect((await get(counted))!['occurrenceCount'], 3);
       expect((await get(xferPeer))!['endMode'], 'never');
       expect((await get(lateXferPeer))!['transfer']['peerEventId'], lateXfer);
-      expect((await get(lateSeries))!['name'], 'Later series');
+      expect((await get(lateSeries))!['name'], 'Later Series');
       final skips = await c.execute(
           Sql.named('SELECT count(*) FROM skipped_occurrences '
               'WHERE event_id = @t::uuid'),

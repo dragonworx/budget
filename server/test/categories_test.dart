@@ -44,6 +44,15 @@ void main() {
     expect(made.status, 201, reason: '${made.json}');
     expect(made.json['name'], 'Rent');
     expect(made.json['color'], '#B8488E');
+    final titled = await h.call('POST', '/api/streams/${s.a}/categories',
+        as: me, body: {'name': 'car insurance'});
+    expect(titled.status, 201, reason: '${titled.json}');
+    expect(titled.json['name'], 'Car Insurance');
+    expect(
+        (await h.call('POST', '/api/streams/${s.a}/categories',
+                as: me, body: {'name': '  CAR   insurance '}))
+            .status,
+        409);
     for (final dup in ['rent', ' RENT', 'pay']) {
       final r = await h.call('POST', '/api/streams/${s.a}/categories',
           as: me, body: {'name': dup});
@@ -123,7 +132,7 @@ void main() {
     expect(legacy.json['name'], 'Pay');
     final fresh = await h.call('POST', '/api/streams/${s.a}/events',
         as: me, body: Harness.tx('Brand new'));
-    expect((await cats(s.a)).map((c) => c['name']), contains('Brand new'));
+    expect((await cats(s.a)).map((c) => c['name']), contains('Brand New'));
     expect(fresh.json['categoryId'], isNotNull);
   });
 
@@ -137,7 +146,7 @@ void main() {
       'newCategory': {'name': 'Holiday fund', 'color': '#6A62D6'}
     });
     expect(ok.status, 201, reason: '${ok.json}');
-    expect(ok.json['name'], 'Holiday fund');
+    expect(ok.json['name'], 'Holiday Fund');
     expect(ok.json['color'], '#6A62D6');
     final taken =
         await h.call('POST', '/api/streams/${s.a}/events', as: me, body: {
@@ -331,7 +340,7 @@ void main() {
     final add = await h.call('POST', '/api/streams/${s.a}/categories',
         as: '${me}ed', body: {'name': 'Editor made'});
     expect(add.status, 201, reason: '${add.json}');
-    expect((await cats(s.a)).map((c) => c['name']), ['Pay', 'Editor made']);
+    expect((await cats(s.a)).map((c) => c['name']), ['Pay', 'Editor Made']);
     final hid = await h.call('PATCH', '/api/streams/${s.a}/categories/$cid',
         as: '${me}ed', body: {'hidden': true});
     expect(hid.status, 200, reason: '${hid.json}');
@@ -341,7 +350,7 @@ void main() {
         as: '${me}ed');
     expect(evDel.status, 200, reason: '${evDel.json}');
     final made =
-        (await cats(s.a)).firstWhere((c) => c['name'] == 'Editor made');
+        (await cats(s.a)).firstWhere((c) => c['name'] == 'Editor Made');
     final del = await h.call(
         'DELETE', '/api/streams/${s.a}/categories/${made['id']}',
         as: '${me}ed');
@@ -603,13 +612,13 @@ void main() {
     expect(ev.status, 201, reason: '${ev.json}');
 
     final blocked = await h.call('POST', '/api/streams/${s.a}/categories',
-        as: me, body: {'name': 'Car insurance', 'parentId': ins.json['id']});
+        as: me, body: {'name': 'car insurance', 'parentId': ins.json['id']});
     expect(blocked.status, 400, reason: '${blocked.json}');
     expect(blocked.json['details']['code'], 'category_has_events');
 
     final child =
         await h.call('POST', '/api/streams/${s.a}/categories', as: me, body: {
-      'name': 'Car insurance',
+      'name': 'car insurance',
       'parentId': ins.json['id'],
       'moveParentEvents': true,
     });
@@ -619,7 +628,7 @@ void main() {
     final after = await cats(s.a);
     expect(after.firstWhere((c) => c['name'] == 'Insurance')['eventCount'], 0);
     expect(
-        after.firstWhere((c) => c['name'] == 'Car insurance')['eventCount'], 1);
+        after.firstWhere((c) => c['name'] == 'Car Insurance')['eventCount'], 1);
 
     // Nesting a leaf under a category that still has events is blocked.
     final other = await h.call('POST', '/api/streams/${s.a}/categories',

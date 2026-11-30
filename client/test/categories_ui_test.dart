@@ -253,7 +253,7 @@ void main() {
   setUp(clearLocal);
   test('names: trimmed, single-spaced, unique ignoring case, ≤60; a free '
       'default; new colours prefer unused palette ones', () {
-    expect(normalizeCategoryName('  Big   shop '), 'Big shop');
+    expect(normalizeCategoryName('  Big   shop '), 'Big Shop');
     final list = [
       const Category(id: 'a', streamId: 's', name: 'Rent', color: '#3D6FD8'),
       const Category(id: 'b', streamId: 's', name: 'Goal', color: '#9250C8'),
@@ -861,18 +861,19 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
-  testWidgets('"Manage categories…" is the menu\'s last row (after a '
-      'divider); it opens the manager and a category created there is '
-      'selected on return', (tester) async {
+  testWidgets('"Create category" is the menu\'s last row (after a '
+      'divider); creating one Title Cases the name, closes the dialog '
+      'and selects it', (tester) async {
     final (_, cats) = await _pump(tester, size: const Size(390, 844));
     await openEditor(tester);
     await openCategoryMenu(tester);
-    final manage = find.byKey(const ValueKey('editor-manage-categories'));
-    expect(manage, findsOneWidget);
-    expect(find.text('Manage categories…'), findsOneWidget);
+    final create = find.byKey(const ValueKey('editor-create-category-item'));
+    expect(create, findsOneWidget);
+    expect(find.text('Create category'), findsOneWidget);
+    expect(find.text('Manage categories…'), findsNothing);
     for (final id in [_wages, _rent, _groc]) {
       expect(
-        tester.getTopLeft(manage).dy,
+        tester.getTopLeft(create).dy,
         greaterThan(
           tester
               .getTopLeft(find.byKey(ValueKey('editor-category-$id')).last)
@@ -880,30 +881,32 @@ void main() {
         ),
       );
     }
-    // A divider sits between the last category row and Manage.
+    // A divider sits between the last category row and Create.
     final wagesBottom = tester
         .getRect(find.byKey(ValueKey('editor-category-$_wages')).last)
         .bottom;
-    final manageTop = tester.getTopLeft(manage).dy;
+    final createTop = tester.getTopLeft(create).dy;
     expect(
       find.byType(Divider).evaluate().any((e) {
         final box = e.renderObject! as RenderBox;
         final y = box.localToGlobal(Offset.zero).dy;
-        return y >= wagesBottom - 1 && y <= manageTop + 1;
+        return y >= wagesBottom - 1 && y <= createTop + 1;
       }),
       isTrue,
     );
-    await tester.tap(manage);
+    await tester.tap(create);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('categories-manager')), findsOneWidget);
-    await tester.enterText(_field('category-new-name'), 'Travel');
+    expect(
+      find.byKey(const ValueKey('create-category-dialog')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('categories-manager')), findsNothing);
+    await tester.enterText(_field('create-category-name'), 'car insurance');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    expect(cats.calls, contains('create Travel'));
-    await tester.tap(find.byKey(const ValueKey('categories-close')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('categories-manager')), findsNothing);
-    expect(fieldText(tester), contains('Travel'));
+    expect(cats.calls, contains('create Car Insurance'));
+    expect(find.byKey(const ValueKey('create-category-dialog')), findsNothing);
+    expect(fieldText(tester), contains('Car Insurance'));
     expect(tester.takeException(), isNull);
   });
 
@@ -959,7 +962,9 @@ void main() {
   });
 
   testWidgets('no categories: the field is a "Create a category" prompt '
-      'that opens the manager', (tester) async {
+      'that opens the create dialog and selects the new category', (
+    tester,
+  ) async {
     final (store, cats) = await _pump(tester);
     store.txs.clear();
     ProviderScope.containerOf(tester.element(find.byType(TimelinePage)))
@@ -978,13 +983,16 @@ void main() {
     expect(store.calls.where((c) => c.startsWith('create')), isEmpty);
     await tester.tap(create);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('categories-manager')), findsOneWidget);
-    await tester.enterText(_field('category-new-name'), 'Food');
+    expect(
+      find.byKey(const ValueKey('create-category-dialog')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('categories-manager')), findsNothing);
+    await tester.enterText(_field('create-category-name'), 'food');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(cats.calls, contains('create Food'));
-    await tester.tap(find.byKey(const ValueKey('categories-close')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('create-category-dialog')), findsNothing);
     expect(fieldText(tester), contains('Food'));
     expect(find.byKey(const ValueKey('editor-category-error')), findsNothing);
   });
@@ -1005,7 +1013,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(ValueKey('editor-category-$_groc')), findsNothing);
     expect(
-      find.byKey(const ValueKey('editor-manage-categories')),
+      find.byKey(const ValueKey('editor-create-category-item')),
       findsNothing,
     );
     await tester.pumpWidget(const SizedBox());
@@ -1638,14 +1646,14 @@ void main() {
       ]);
       await tester.tap(find.byKey(const ValueKey('filter-category-all')).last);
       await tester.pumpAndSettle();
-      // Editor picker: the drop-down's rows, Manage last.
+      // Editor picker: the drop-down's rows, Create last.
       await tester.tap(find.byKey(const ValueKey('panel-new-event')));
       await tester.pumpAndSettle();
       await openCategoryMenu(tester);
       inOrder(tester, [
         for (final n in order)
           find.byKey(ValueKey('editor-category-${idOf(n)}')),
-        find.byKey(const ValueKey('editor-manage-categories')),
+        find.byKey(const ValueKey('editor-create-category-item')),
       ]);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();

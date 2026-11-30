@@ -8,7 +8,7 @@ import '../theme/app_theme.dart';
 import 'app_menu_anchor.dart';
 
 /// A row at the foot of a [CategoryDropdown]'s menu, after a divider
-/// (e.g. "Manage categories…").
+/// (e.g. "Create category").
 class CategoryDropdownAction {
   const CategoryDropdownAction({
     required this.key,

@@ -448,11 +448,10 @@ class _EventEditorState extends ConsumerState<EventEditor> {
       colorFromHex(widget.existing?.color) ??
       laneColor(0);
 
-  Future<void> _manageCategories() async {
-    final created = await showCategoriesManager(
+  Future<void> _createCategory() async {
+    final created = await showCreateCategoryDialog(
       context,
       streamId: widget.streamId,
-      canEdit: !_readOnly,
     );
     if (!mounted) return;
     setState(() {
@@ -1384,7 +1383,7 @@ class _EventEditorState extends ConsumerState<EventEditor> {
               selectedId: _category?.id,
               enabled: !_readOnly,
               errorText: _categoryError,
-              onManage: _manageCategories,
+              onCreate: _createCategory,
               onSelected: (c) => setState(() {
                 _categoryId = c.id;
                 _categoryError = null;

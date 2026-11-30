@@ -30,17 +30,48 @@ class CategoryConstraintException implements Exception {
   String toString() => message;
 }
 
-/// Trimmed, single-spaced [raw]; throws [CategoryNameException] when blank
-/// or too long.
+/// Trimmed, single-spaced, Title Case [raw]; throws [CategoryNameException]
+/// when blank or too long.
 String normalizeCategoryName(Object? raw) {
   if (raw is! String) throw CategoryNameException('name is required');
-  final v = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+  final v = titleCaseCategoryName(raw.trim().replaceAll(RegExp(r'\s+'), ' '));
   if (v.isEmpty) throw CategoryNameException('name is required');
   if (v.length > maxCategoryNameLength) {
     throw CategoryNameException(
         'name must be at most $maxCategoryNameLength characters');
   }
   return v;
+}
+
+/// Title-case a category name that is already trimmed and single-spaced.
+///
+/// Uppercases the first letter of each space-separated word, and the
+/// letter after '-' or '/'. A word that already contains an uppercase
+/// letter (AGL, eBay, iCloud) is left untouched. Never lowercases.
+String titleCaseCategoryName(String name) {
+  if (name.isEmpty) return name;
+  return name.split(' ').map(_titleCaseCategoryWord).join(' ');
+}
+
+String _titleCaseCategoryWord(String word) {
+  if (word.isEmpty) return word;
+  for (final r in word.runes) {
+    final c = String.fromCharCode(r);
+    if (c != c.toLowerCase()) return word;
+  }
+  final buf = StringBuffer();
+  var cap = true;
+  for (final r in word.runes) {
+    final c = String.fromCharCode(r);
+    if (cap && c != c.toUpperCase()) {
+      buf.write(c.toUpperCase());
+      cap = false;
+    } else {
+      buf.write(c);
+      cap = c == '-' || c == '/';
+    }
+  }
+  return buf.toString();
 }
 
 bool isSyncName(String name) => name.trim().toLowerCase() == 'sync';

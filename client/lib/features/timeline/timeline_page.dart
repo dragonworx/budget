@@ -1923,7 +1923,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
           icon: glyph,
         );
 
-    // More, in order: Stream settings (below 960px), Categories, then
+    // More, in order: Stream settings (below 960px), Manage categories, then
     // (loan streams) Loan summary, then Share / Import / Reset.
     final more = <Widget>[
       if (canEdit && !mid)
@@ -1941,7 +1941,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
           streamId: stream.id,
           canEdit: canEdit,
         ),
-        child: const Text('Categories'),
+        child: Text(canEdit ? 'Manage categories…' : 'View categories…'),
       ),
       if (streamHasLoan(stream, events))
         MenuItemButton(
