@@ -202,6 +202,12 @@ void Function(String label, DateTime date, double x)? debugDateMarker;
 void Function(String text, Color? amountColor, Rect rect)?
 debugTodayMarkerLabel;
 
+/// Test hook: Today marker amount and title font sizes (logical px,
+/// before the text scaler).
+@visibleForTesting
+void Function(double amountFontSize, double titleFontSize)?
+debugTodayMarkerFontSizes;
+
 /// Closing balance on [day], or the last point on or before it; null
 /// when every point is after [day] (or the series is empty).
 double? closingBalanceOnDay(Iterable<BalancePoint> points, DateTime day) {
@@ -231,6 +237,61 @@ String todayMarkerAmount(num balance, {required double plotWidth}) {
 String todayMarkerText(num? balance, {required double plotWidth}) {
   if (balance == null) return 'Today';
   return 'Today · ${todayMarkerAmount(balance, plotWidth: plotWidth)}';
+}
+
+/// Font size for the day-popover closing-balance amount and the Today
+/// marker amount: twice [labelSmall], the size both used before.
+double dayBalanceAmountFontSize(TextStyle labelSmall) =>
+    (labelSmall.fontSize ?? 11) * 2;
+
+/// Space kept clear at the plot's top-right for the timeline Add FAB
+/// (56px button + 12px inset + 8px gap).
+const double plotTopRightClearance = 76.0;
+
+/// Lays out a "Title · amount" chip at the top of a marker line.
+/// Stays on the preferred side of the line when that side can hold the
+/// title (scaling only the amount to clear [plotTopRightClearance]).
+/// Flips only when the preferred side is too tight for even a modest
+/// amount, so the chip does not slide across the line into Seed.
+({double left, double textW, double lineH, double amountScale})
+markerChipLayout({
+  required Rect plot,
+  required double x,
+  required bool preferLeft,
+  required double titleW,
+  required double titleH,
+  required double sepW,
+  required double amountW,
+  required double amountH,
+  double amountScaleCap = 1.0,
+}) {
+  final usableLeft = plot.left + 2;
+  final usableRight = math.max(
+    usableLeft + 8,
+    plot.right - plotTopRightClearance,
+  );
+  final spaceRight = usableRight - (x + 4);
+  final spaceLeft = (x - 4) - usableLeft;
+  var alignLeft = preferLeft;
+  var avail = alignLeft ? spaceLeft : spaceRight;
+  final other = alignLeft ? spaceRight : spaceLeft;
+  final minComfort = titleW + sepW + 24;
+  if (avail < minComfort && other > avail + 8) {
+    alignLeft = !alignLeft;
+    avail = alignLeft ? spaceLeft : spaceRight;
+  }
+  var scale = amountScaleCap;
+  var textW = titleW + sepW + amountW * scale;
+  if (amountW > 0 && avail > titleW + sepW + 8 && textW > avail) {
+    scale = math.min(scale, (avail - titleW - sepW) / amountW);
+    textW = titleW + sepW + amountW * scale;
+  }
+  final lineH = math.max(titleH, amountH * scale);
+  // Stay attached to the marker line; do not slide into other labels.
+  final left = (alignLeft ? x - textW - 4 : x + 4)
+      .clamp(usableLeft, math.max(usableLeft, usableRight - textW))
+      .toDouble();
+  return (left: left, textW: textW, lineH: lineH, amountScale: scale);
 }
 
 /// Test hook: where the $0 line was painted, and the plot it sits in.
@@ -2920,8 +2981,9 @@ class _BalanceChartState extends State<BalanceChart>
     final stats = pickDayStats(day);
     // The ✂ only takes a slot when that day can actually be ended.
     final bubbleW = _canTrimDay(day) ? 292.0 : 256.0;
+    // Taller when the closing-balance amount is at 2× labelSmall.
     final bubbleH =
-        (stats.balance == null ? 64.0 : 84.0) + (stats.sync == null ? 0 : 18);
+        (stats.balance == null ? 64.0 : 108.0) + (stats.sync == null ? 0 : 18);
     // Above the finger on touch so it stays visible; just above the cursor
     // otherwise. Clamped inside the chart.
     final lift = _pickTouch ? 84.0 : 56.0;
@@ -3117,24 +3179,30 @@ class _BalanceChartState extends State<BalanceChart>
                         ),
                       ),
                     if (balance != null)
-                      Text.rich(
-                        key: const ValueKey('pick-day-balance'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        TextSpan(
-                          text: 'Balance end of day: ',
-                          style: small.copyWith(color: AppTheme.textFaint),
-                          children: [
-                            TextSpan(
-                              text: money(balance),
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: low
-                                    ? AppTheme.debitColor
-                                    : AppTheme.creditColor,
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text.rich(
+                          key: const ValueKey('pick-day-balance'),
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                          TextSpan(
+                            text: 'Balance end of day: ',
+                            style: small.copyWith(color: AppTheme.textFaint),
+                            children: [
+                              TextSpan(
+                                text: money(balance),
+                                style: TextStyle(
+                                  fontSize: dayBalanceAmountFontSize(small),
+                                  fontWeight: FontWeight.w800,
+                                  color: low
+                                      ? AppTheme.debitColor
+                                      : AppTheme.creditColor,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                   ],
@@ -6460,41 +6528,57 @@ class _BalanceChartPainter extends CustomPainter {
       }
     }
     // The name (and optional amount) always sit at the top of the marker
-    // line, never the footer / date lanes.
-    final title = _axisText.get(label, laneStyle.copyWith(color: labelColor));
+    // line, never the footer / date lanes. The Today amount uses the same
+    // 2× labelSmall size as the day-popover balance; "Today" and " · "
+    // stay at [laneStyle].
+    final titleStyle = laneStyle.copyWith(color: labelColor);
+    final title = _axisText.get(label, titleStyle);
     final maxChip = math.max(48.0, layout.plot.width * 0.55);
     TextPainter? amount;
+    var amountScaleCap = 1.0;
+    var sepW = 0.0;
     if (amountText != null && amountText.isNotEmpty) {
-      final sep = _axisText.get(' · ', laneStyle.copyWith(color: labelColor));
+      final sep = _axisText.get(' · ', titleStyle);
+      sepW = sep.width;
       final amountMax = math.max(24.0, maxChip - title.width - sep.width - 8);
       amount = _axisText.get(
         amountText,
         laneStyle.copyWith(
           color: amountColor ?? labelColor,
           fontWeight: FontWeight.w700,
+          fontSize: dayBalanceAmountFontSize(laneStyle),
         ),
         maxLines: 1,
-        ellipsis: '…',
-        maxWidth: amountMax,
       );
+      if (amount.width > amountMax && amount.width > 0) {
+        amountScaleCap = amountMax / amount.width;
+      }
     }
-    final textW =
-        title.width +
-        (amount == null
-            ? 0
-            : amount.width + _axisText.get(' · ', laneStyle).width);
-    final dx = alignLeft ? x - textW - 4 : x + 4;
-    final left = dx
-        .clamp(layout.plot.left + 2, layout.plot.right - textW - 2)
-        .toDouble();
+    final laid = markerChipLayout(
+      plot: layout.plot,
+      x: x,
+      preferLeft: alignLeft,
+      titleW: title.width,
+      titleH: title.height,
+      sepW: amount == null ? 0.0 : sepW,
+      amountW: amount?.width ?? 0.0,
+      amountH: amount?.height ?? 0.0,
+      amountScaleCap: amountScaleCap,
+    );
+    final amountScale = laid.amountScale;
+    final amountW = (amount?.width ?? 0.0) * amountScale;
+    final amountH = (amount?.height ?? 0.0) * amountScale;
+    final textW = laid.textW;
+    final lineH = laid.lineH;
+    final left = laid.left;
     final top = layout.plot.top + 2;
     final padX = amount == null ? 0.0 : 4.0;
-    final padY = amount == null ? 0.0 : 1.5;
+    final padY = amount == null ? 0.0 : 2.0;
     final rect = Rect.fromLTWH(
       left - padX,
       top - padY,
       textW + padX * 2,
-      math.max(title.height, amount?.height ?? title.height) + padY * 2,
+      lineH + padY * 2,
     );
     if (amount != null) {
       canvas.drawRRect(
@@ -6502,11 +6586,25 @@ class _BalanceChartPainter extends CustomPainter {
         Paint()..color = _plotBg.withValues(alpha: 0.82),
       );
     }
-    title.paint(canvas, Offset(left, top));
+    title.paint(canvas, Offset(left, top + (lineH - title.height) / 2));
     if (amount != null) {
-      final sep = _axisText.get(' · ', laneStyle.copyWith(color: labelColor));
-      sep.paint(canvas, Offset(left + title.width, top));
-      amount.paint(canvas, Offset(left + title.width + sep.width, top));
+      final sep = _axisText.get(' · ', titleStyle);
+      sep.paint(
+        canvas,
+        Offset(left + title.width, top + (lineH - sep.height) / 2),
+      );
+      final ax = left + title.width + sep.width;
+      final ay = top + (lineH - amountH) / 2;
+      if (amountScale != 1.0) {
+        canvas
+          ..save()
+          ..translate(ax, ay)
+          ..scale(amountScale);
+        amount.paint(canvas, Offset.zero);
+        canvas.restore();
+      } else {
+        amount.paint(canvas, Offset(ax, ay));
+      }
     }
     if (label == 'Today') {
       debugTodayMarkerLabel?.call(
@@ -6515,6 +6613,12 @@ class _BalanceChartPainter extends CustomPainter {
             : 'Today · ${amount.text?.toPlainText() ?? amountText}',
         amount == null ? null : amountColor,
         rect,
+      );
+      debugTodayMarkerFontSizes?.call(
+        amount == null
+            ? (titleStyle.fontSize ?? 11)
+            : dayBalanceAmountFontSize(laneStyle),
+        titleStyle.fontSize ?? 11,
       );
     }
   }
@@ -8981,11 +9085,57 @@ class _BalanceChartPainter extends CustomPainter {
     final seedDay = dateOnly(seedDate);
     final todayFirst = today.isBefore(seedDay);
     final todayBal = closingBalanceOnDay(series.points, today);
-    add(
-      today,
-      todayMarkerText(todayBal, plotWidth: layout.plot.width),
-      alignLeft: todayFirst,
-    );
+    // Use the same 2× amount metrics as [_paintVertical] so other
+    // labels do not collide with the taller / wider Today chip.
+    final todayAmountText = todayBal == null
+        ? null
+        : todayMarkerAmount(todayBal, plotWidth: layout.plot.width);
+    if (todayAmountText == null) {
+      add(today, 'Today', alignLeft: todayFirst);
+    } else {
+      final day = dateOnly(today);
+      final next = addCalendarDays(day, 1);
+      final x = layout.xOf(day, viewStart, visibleDays);
+      if (next.isAfter(viewStart) &&
+          !day.isAfter(_viewEnd) &&
+          x >= layout.plot.left &&
+          x <= layout.plot.right) {
+        final title = _axisText.get('Today', laneStyle);
+        final sep = _axisText.get(' · ', laneStyle);
+        final amount = _axisText.get(
+          todayAmountText,
+          laneStyle.copyWith(
+            fontWeight: FontWeight.w700,
+            fontSize: dayBalanceAmountFontSize(laneStyle),
+          ),
+          maxLines: 1,
+        );
+        final maxChip = math.max(48.0, layout.plot.width * 0.55);
+        final amountMax = math.max(24.0, maxChip - title.width - sep.width - 8);
+        final scaleCap = amount.width > amountMax && amount.width > 0
+            ? amountMax / amount.width
+            : 1.0;
+        final laid = markerChipLayout(
+          plot: layout.plot,
+          x: x,
+          preferLeft: todayFirst,
+          titleW: title.width,
+          titleH: title.height,
+          sepW: sep.width,
+          amountW: amount.width,
+          amountH: amount.height,
+          amountScaleCap: scaleCap,
+        );
+        rects.add(
+          Rect.fromLTWH(
+            laid.left - 4,
+            layout.plot.top,
+            laid.textW + 8,
+            laid.lineH + 4,
+          ).inflate(4),
+        );
+      }
+    }
     add(seedDay, 'Seed', alignLeft: !todayFirst);
     for (final p in payoffDates) {
       add(p, 'Paid off');

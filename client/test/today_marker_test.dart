@@ -199,4 +199,127 @@ void main() {
     await tester.pump();
     expect(called, isFalse);
   });
+
+  test('dayBalanceAmountFontSize is twice labelSmall', () {
+    const small = TextStyle(fontSize: 11);
+    expect(dayBalanceAmountFontSize(small), 22);
+    expect(dayBalanceAmountFontSize(const TextStyle(fontSize: 10)), 20);
+    expect(dayBalanceAmountFontSize(const TextStyle()), 22);
+  });
+
+  testWidgets(
+    'Today marker amount is 2× labelSmall; "Today" stays at labelSmall',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final today = DateTime(
+        DateTime.now().year,
+        DateTime.now().month,
+        DateTime.now().day,
+      );
+      double? amountSize;
+      double? titleSize;
+      Rect? rect;
+      debugTodayMarkerFontSizes = (a, t) {
+        amountSize = a;
+        titleSize = t;
+      };
+      debugTodayMarkerLabel = (t, c, r) => rect = r;
+      addTearDown(() {
+        debugTodayMarkerFontSizes = null;
+        debugTodayMarkerLabel = null;
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 1440,
+              height: 800,
+              child: BalanceChart(
+                series: BalanceSeries(
+                  points: [
+                    BalancePoint(
+                      date: today,
+                      closingBalance: Decimal.parse('6400'),
+                    ),
+                  ],
+                ),
+                seedDate: today.subtract(const Duration(days: 30)),
+                viewStart: today.subtract(const Duration(days: 15)),
+                visibleDays: 40,
+                lossThreshold: 0,
+                onViewportChanged: (_, _) {},
+                onCreateOnDay: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(titleSize, isNotNull);
+      expect(amountSize, titleSize! * 2);
+      final chart = tester.getRect(find.byType(BalanceChart));
+      expect(rect, isNotNull);
+      expect(rect!.left, greaterThanOrEqualTo(chart.left - 0.5));
+      expect(rect!.right, lessThanOrEqualTo(chart.right + 0.5));
+      expect(rect!.top, lessThan(chart.top + 50));
+    },
+  );
+
+  testWidgets('Today marker stays in the plot at 320px with a large balance', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final today = DateTime(
+      DateTime.now().year,
+      DateTime.now().month,
+      DateTime.now().day,
+    );
+    Rect? rect;
+    debugTodayMarkerLabel = (t, c, r) => rect = r;
+    addTearDown(() => debugTodayMarkerLabel = null);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            height: 568,
+            child: BalanceChart(
+              series: BalanceSeries(
+                points: [
+                  BalancePoint(
+                    date: today,
+                    closingBalance: Decimal.parse('1234567.89'),
+                  ),
+                ],
+              ),
+              seedDate: today.subtract(const Duration(days: 30)),
+              viewStart: today.subtract(const Duration(days: 15)),
+              visibleDays: 40,
+              lossThreshold: 0,
+              onViewportChanged: (_, _) {},
+              onCreateOnDay: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(rect, isNotNull);
+    final chart = tester.getRect(find.byType(BalanceChart));
+    expect(rect!.left, greaterThanOrEqualTo(chart.left - 0.5));
+    expect(rect!.right, lessThanOrEqualTo(chart.right + 0.5));
+    // Keep clear of the timeline Add FAB at the plot's top-right.
+    expect(
+      rect!.right,
+      lessThanOrEqualTo(chart.right - plotTopRightClearance + 5),
+    );
+    expect(rect!.top, greaterThanOrEqualTo(chart.top - 0.5));
+    expect(rect!.bottom, lessThan(chart.center.dy));
+  });
 }

@@ -39,8 +39,9 @@ Future<List<DateTime>> _pump(
   WidgetTester tester, {
   required int balanceOn5th,
   double threshold = 0,
+  Size size = _size,
 }) async {
-  tester.view.physicalSize = _size;
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   tester.platformDispatcher.textScaleFactorTestValue = 0.75;
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -58,7 +59,7 @@ Future<List<DateTime>> _pump(
     MaterialApp(
       home: Scaffold(
         body: SizedBox.fromSize(
-          size: _size,
+          size: size,
           child: BalanceChart(
             series: BalanceSeries(
               points: points,
@@ -225,5 +226,83 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('pick-add')));
     await tester.pump();
     expect(created.single.day, 5);
+  });
+
+  testWidgets(
+    'closing-balance amount is 2× labelSmall; other bubble text is unchanged',
+    (tester) async {
+      await _pump(tester, balanceOn5th: 2994);
+      await tester.tapAt(Offset(_x(4), _layout.axis.center.dy));
+      await tester.pump();
+      final theme = Theme.of(
+        tester.element(find.byKey(const ValueKey('pick-bubble'))),
+      );
+      final small = theme.textTheme.labelSmall!.fontSize!;
+      final title = theme.textTheme.titleSmall?.fontSize;
+      expect(small * 2, dayBalanceAmountFontSize(theme.textTheme.labelSmall!));
+
+      final balance =
+          tester
+                  .widget<Text>(find.byKey(const ValueKey('pick-day-balance')))
+                  .textSpan!
+              as TextSpan;
+      expect(balance.text, 'Balance end of day: ');
+      expect(balance.style?.fontSize ?? small, small);
+      double? amountSize;
+      balance.visitChildren((s) {
+        if (s is TextSpan && s.text == '\$2,994') {
+          amountSize = s.style?.fontSize;
+        }
+        return true;
+      });
+      expect(amountSize, small * 2);
+
+      final date = tester.widget<Text>(find.byKey(const ValueKey('pick-date')));
+      expect(date.style?.fontSize ?? title, title);
+      final totals = tester
+          .widget<Text>(find.byKey(const ValueKey('pick-day-totals')))
+          .textSpan!;
+      expect(totals.style?.fontSize ?? small, small);
+
+      final bubble = tester.getRect(find.byKey(const ValueKey('pick-bubble')));
+      expect(bubble.left, greaterThanOrEqualTo(-0.5));
+      expect(bubble.top, greaterThanOrEqualTo(-0.5));
+      expect(bubble.right, lessThanOrEqualTo(_size.width + 0.5));
+      expect(bubble.bottom, lessThanOrEqualTo(_size.height + 0.5));
+    },
+  );
+
+  testWidgets('the pick bubble stays on screen at 320px and in landscape', (
+    tester,
+  ) async {
+    for (final size in const [Size(320, 568), Size(568, 320)]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final layout = ChartLayout.of(size, _days);
+      final created = await _pump(tester, balanceOn5th: 1234567, size: size);
+      final x = layout.plot.left + (4 + 0.5) / _days * layout.plot.width;
+      await tester.tapAt(Offset(x, layout.axis.center.dy));
+      await tester.pump();
+      expect(created, isEmpty, reason: 'a tap never creates');
+      expect(find.byKey(const ValueKey('pick-bubble')), findsOneWidget);
+      final bubble = tester.getRect(find.byKey(const ValueKey('pick-bubble')));
+      expect(bubble.left, greaterThanOrEqualTo(-0.5), reason: '$size');
+      expect(bubble.top, greaterThanOrEqualTo(-0.5), reason: '$size');
+      expect(
+        bubble.right,
+        lessThanOrEqualTo(size.width + 0.5),
+        reason: '$size',
+      );
+      expect(
+        bubble.bottom,
+        lessThanOrEqualTo(size.height + 0.5),
+        reason: '$size',
+      );
+      expect(
+        _plain(tester, 'pick-day-balance'),
+        contains('Balance end of day:'),
+      );
+    }
   });
 }
