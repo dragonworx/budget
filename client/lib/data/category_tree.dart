@@ -66,9 +66,21 @@ bool hiddenInPicker(Iterable<Category> all, Category c) {
   return false;
 }
 
-/// Categories that may be chosen for a new event (hidden branches out).
-List<Category> visibleForPicker(Iterable<Category> all) => [
+/// True when [c] is the reserved system Sync category.
+bool isSyncCategory(Category c) => isSyncCategoryName(c.name);
+
+/// Categories the user may pick, manage, filter, or chart. The reserved
+/// Sync category is an architecture hook for sync transactions, not a
+/// label the user chooses, so it is omitted everywhere.
+List<Category> userVisibleCategories(Iterable<Category> all) => [
   for (final c in all)
+    if (!isSyncCategory(c)) c,
+];
+
+/// Categories that may be chosen for a new event (hidden branches and
+/// the reserved Sync category out).
+List<Category> visibleForPicker(Iterable<Category> all) => [
+  for (final c in userVisibleCategories(all))
     if (!hiddenInPicker(all, c)) c,
 ];
 
@@ -129,6 +141,9 @@ bool canMoveToParent(Iterable<Category> all, Category child, Category? parent) {
 Map<String, DateTime> lastUsedAtByCategory(Iterable<BudgetEvent> events) {
   final out = <String, DateTime>{};
   for (final e in events) {
+    // Sync is a transaction kind, not a user-facing category, so it
+    // must not float to the top of the recents list.
+    if (e.isSync) continue;
     final id = e.categoryId;
     final at = e.lastUsedAt;
     if (id == null || id.isEmpty || at == null) continue;
@@ -183,7 +198,7 @@ List<Category> pickerSiblings(
   Map<String, DateTime>? lastUsed,
 }) {
   final list = [
-    for (final c in all)
+    for (final c in userVisibleCategories(all))
       if (c.parentId == parentId) c,
   ];
   list.sort(

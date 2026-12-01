@@ -451,8 +451,8 @@ class _CategoryDropdownState extends State<CategoryDropdown> {
       );
 
   List<Category> get _pool {
-    final all = widget.categories;
-    return widget.hideHiddenBranches ? visibleForPicker(all) : [...all];
+    final all = userVisibleCategories(widget.categories);
+    return widget.hideHiddenBranches ? visibleForPicker(all) : all;
   }
 
   Category? get _selected {

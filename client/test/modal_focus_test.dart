@@ -171,6 +171,14 @@ void main() {
       find.byKey(const ValueKey('create-category-dialog')),
       findsOneWidget,
     );
+    final name = tester.widget<TextField>(
+      find.byKey(const ValueKey('create-category-name')),
+    );
+    expect(
+      name.focusNode?.hasFocus,
+      isTrue,
+      reason: 'Name should be focused on open',
+    );
     await _type(tester, 'create-category-name', 'car insurance');
   });
 
@@ -188,6 +196,14 @@ void main() {
             showCategoriesManager(context, streamId: 's1', canEdit: true),
       );
       expect(find.byKey(const ValueKey('categories-manager')), findsOneWidget);
+      final name = tester.widget<TextField>(
+        find.byKey(const ValueKey('category-new-name')),
+      );
+      expect(
+        name.focusNode?.hasFocus,
+        isTrue,
+        reason: 'new category name should be focused on open',
+      );
       await _type(tester, 'category-new-name', 'fuel');
     },
   );

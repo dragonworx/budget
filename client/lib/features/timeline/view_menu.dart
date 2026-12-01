@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/app_theme.dart';
+import '../../data/category_tree.dart';
 import '../../data/models.dart';
 import 'combined.dart';
 import 'stack_lanes.dart' show colorFromHex;
@@ -138,6 +139,7 @@ class _ViewMenuState extends State<ViewMenu> {
   Widget build(BuildContext context) {
     final small = Theme.of(context).textTheme.labelSmall;
     final screen = MediaQuery.sizeOf(context);
+    final visible = userVisibleCategories(widget.categories);
     final children = <Widget>[
       // Go to today / seed date: at every width (not header buttons).
       ...[
@@ -253,13 +255,13 @@ class _ViewMenuState extends State<ViewMenu> {
           style: small?.copyWith(color: AppTheme.textFaint),
         ),
       ),
-      if (widget.categories.isEmpty)
+      if (visible.isEmpty)
         MenuItemButton(
           style: _style,
           onPressed: null,
           child: const Text('No categories'),
         ),
-      for (final c in sortedCategories(widget.categories))
+      for (final c in sortedCategories(visible))
         KeyedSubtree(
           key: ValueKey('view-category-${c.id}'),
           child: CheckboxMenuButton(
@@ -303,7 +305,9 @@ class _ViewMenuState extends State<ViewMenu> {
           leadingIcon: const Icon(Icons.tune_rounded, size: 18),
           onPressed: widget.onManageCategories,
           child: Text(
-            widget.canEditCategories ? 'Manage categories…' : 'View categories…',
+            widget.canEditCategories
+                ? 'Manage categories…'
+                : 'View categories…',
           ),
         ),
     ];

@@ -1712,6 +1712,11 @@ String? categoryNameProblem(
     return 'At most $maxCategoryNameLength characters';
   }
   final lower = name.toLowerCase();
+  // Sync is a transaction kind. The reserved category may exist for
+  // the server, but users must not create or rename to that label.
+  if (lower == 'sync') {
+    return 'Sync is a transaction type, not a category';
+  }
   for (final c in existing) {
     if (c.id != except && c.name.toLowerCase() == lower) {
       return 'A category named "${c.name}" already exists';

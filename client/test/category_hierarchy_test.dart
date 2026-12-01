@@ -102,8 +102,65 @@ void main() {
         isFalse,
       );
       expect(isSyncCategoryName(' sync '), isTrue);
+      expect(isSyncCategory(_c('sync', 'Sync')), isTrue);
     },
   );
+
+  test('Sync is omitted from user-facing category lists and recents', () {
+    final all = [
+      _c('u', 'Utilities', sortOrder: 0),
+      _c('p', 'Power', parentId: 'u', sortOrder: 0),
+      _c('sync', 'Sync', sortOrder: 1),
+      _c('ins', 'Insurance', sortOrder: 2),
+    ];
+    expect(userVisibleCategories(all).map((c) => c.id).toList(), [
+      'u',
+      'p',
+      'ins',
+    ]);
+    expect(visibleForPicker(all).map((c) => c.id).toList(), ['u', 'p', 'ins']);
+    expect(visibleLeaves(all).map((c) => c.id).toList(), ['p', 'ins']);
+    expect(pickerRootCategories(all).map((c) => c.id).toList(), ['u', 'ins']);
+    expect(
+      defaultNewEventCategory(categories: all, preferredId: 'sync')?.id,
+      'p',
+      reason: 'a stored Sync id is skipped for the first visible leaf',
+    );
+
+    final used = lastUsedAtByCategory([
+      BudgetEvent(
+        id: 'pin',
+        streamId: 's',
+        name: 'Sync',
+        categoryId: 'sync',
+        kind: 'sync',
+        direction: EventDirection.credit,
+        amount: Decimal.fromInt(100),
+        startDate: DateTime(2026, 1, 2),
+        recurrenceMode: RecurrenceMode.once,
+        endMode: EndMode.never,
+        updatedAt: DateTime.utc(2026, 6, 1),
+      ),
+      BudgetEvent(
+        id: 'ins1',
+        streamId: 's',
+        name: 'Insurance',
+        categoryId: 'ins',
+        direction: EventDirection.debit,
+        amount: Decimal.fromInt(10),
+        startDate: DateTime(2026, 1, 1),
+        recurrenceMode: RecurrenceMode.once,
+        endMode: EndMode.never,
+        updatedAt: DateTime.utc(2026, 1, 1),
+      ),
+    ]);
+    expect(used.containsKey('sync'), isFalse);
+    expect(used['ins'], DateTime.utc(2026, 1, 1));
+    expect(
+      pickerRootCategories(all, lastUsed: used).map((c) => c.id).toList(),
+      ['ins', 'u'],
+    );
+  });
 
   test('last category persists and skips hidden or deleted', () {
     storeLastCategory('s', 'gone', userId: 'u');

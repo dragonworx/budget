@@ -16,6 +16,7 @@ import '../../widgets/confirm_dialog.dart';
 import '../events/editor_outcome.dart' show undoTipDuration;
 import '../timeline/stack_lanes.dart';
 import '../../widgets/app_menu_anchor.dart';
+import '../../widgets/after_transition.dart';
 import '../../widgets/app_dialog.dart';
 import '../../boot/page_stub.dart'
     if (dart.library.js_interop) '../../boot/page_web.dart';
@@ -113,6 +114,7 @@ class _CreateCategoryDialog extends ConsumerStatefulWidget {
 class _CreateCategoryDialogState extends ConsumerState<_CreateCategoryDialog> {
   final _name = TextEditingController();
   final _focus = FocusNode(debugLabel: 'create category name');
+  final _openWait = TransitionWait();
   String? _color;
   String? _error;
   var _busy = false;
@@ -122,7 +124,45 @@ class _CreateCategoryDialogState extends ConsumerState<_CreateCategoryDialog> {
       const <Category>[];
 
   @override
+  void initState() {
+    super.initState();
+    // Same handoff as the stream dialog: autofocus alone loses to a
+    // closing menu (and to the colour button, which is first in the
+    // row). Prime already ran in showAppDialog during the tap.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _focusName();
+      _openWait.schedule(context, _focusNameIfIdle);
+    });
+  }
+
+  void _focusName() {
+    _focus.requestFocus();
+    setSoftKeyboardTextHandler((text) {
+      if (!mounted) return;
+      if (_name.text == text) return;
+      _name.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    });
+    handoffSoftKeyboard();
+  }
+
+  void _focusNameIfIdle() {
+    if (!mounted || _focus.hasFocus) return;
+    final primary = FocusManager.instance.primaryFocus;
+    final ctx = primary?.context;
+    final inDialog =
+        ctx != null &&
+        ctx.findAncestorStateOfType<_CreateCategoryDialogState>() == this;
+    if (!inDialog) _focusName();
+  }
+
+  @override
   void dispose() {
+    setSoftKeyboardTextHandler(null);
+    _openWait.cancel();
     _name.dispose();
     _focus.dispose();
     super.dispose();
@@ -257,6 +297,7 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
   bool _busy = false;
   final _newName = TextEditingController();
   final _newFocus = FocusNode(debugLabel: 'new category name');
+  final _openWait = TransitionWait();
   String? _newColor;
   String? _newError;
   String? _lastCreated;
@@ -315,9 +356,12 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
       ref.read(categoriesProvider(widget.streamId)).valueOrNull ??
       const <Category>[];
 
+  /// User-facing categories (the reserved Sync category is hidden).
+  List<Category> get _managed => userVisibleCategories(_list);
+
   /// Expanded-aware flatten, same order as the table.
   List<Category> get _visible {
-    final raw = _list;
+    final raw = _managed;
     return [
       for (final c in flattenedTree(raw))
         if (c.parentId == null || _expanded.contains(c.parentId)) c,
@@ -333,7 +377,46 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    // Focus the new-name field once the manager dialog has opened, so
+    // the user can type a top-level category immediately. A closing
+    // stream / view menu often restores its trigger first.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _focusNewName();
+      _openWait.schedule(context, _focusNewNameIfIdle);
+    });
+  }
+
+  void _focusNewName() {
+    if (!mounted || _editingId != null || !widget.canEdit) return;
+    _newFocus.requestFocus();
+    setSoftKeyboardTextHandler((text) {
+      if (!mounted) return;
+      if (_newName.text == text) return;
+      _newName.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    });
+    handoffSoftKeyboard();
+  }
+
+  void _focusNewNameIfIdle() {
+    if (!mounted || _newFocus.hasFocus || _editingId != null) return;
+    final primary = FocusManager.instance.primaryFocus;
+    final ctx = primary?.context;
+    final inManager =
+        ctx != null &&
+        ctx.findAncestorStateOfType<_CategoriesManagerState>() == this;
+    if (!inManager) _focusNewName();
+  }
+
+  @override
   void dispose() {
+    setSoftKeyboardTextHandler(null);
+    _openWait.cancel();
     _clearDrag(notify: false);
     _newName.dispose();
     _newFocus.dispose();
@@ -755,12 +838,17 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
   }
 
   void _startSubcategory(Category parent) {
+    // Opening from a row's menu: prime during this tap and re-focus
+    // after the menu has finished closing.
+    primeSoftKeyboard();
     setState(() {
       _newParentId = parent.id;
       _expanded.add(parent.id);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _newFocus.requestFocus();
+      if (!mounted) return;
+      _focusNewName();
+      _openWait.schedule(context, _focusNewNameIfIdle);
     });
   }
 
@@ -773,7 +861,7 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
     final theme = Theme.of(context);
     final async = ref.watch(categoriesProvider(widget.streamId));
     final counts = categoryEventCounts(ref, widget.streamId);
-    final raw = async.valueOrNull ?? const <Category>[];
+    final raw = userVisibleCategories(async.valueOrNull ?? const <Category>[]);
     if (!_expandedReady && raw.isNotEmpty) {
       _expanded.addAll(rootCategories(raw).map((c) => c.id));
       _expandedReady = true;
@@ -1621,6 +1709,7 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
                     key: const ValueKey('category-new-name'),
                     controller: _newName,
                     focusNode: _newFocus,
+                    autofocus: true,
                     maxLength: maxCategoryNameLength,
                     textInputAction: TextInputAction.done,
                     decoration: InputDecoration(
@@ -1859,7 +1948,8 @@ class CategoryPicker extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final async = ref.watch(categoriesProvider(streamId));
-    final list = async.valueOrNull ?? const <Category>[];
+    // The reserved Sync category is not a user-facing pick.
+    final list = userVisibleCategories(async.valueOrNull ?? const <Category>[]);
     final Widget field;
     if (list.isEmpty) {
       // Loading, or none yet: a prompt field (opens the create dialog),

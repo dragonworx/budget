@@ -2335,7 +2335,7 @@ class _EventEditorState extends ConsumerState<EventEditor> {
         }
         saved = draft;
       }
-      if (saved.categoryId != null) {
+      if (saved.categoryId != null && !saved.isSync) {
         rememberLastCategory(ref, widget.streamId, saved.categoryId);
       }
       if (fromServer != null) _resolvedNote(fromServer!);

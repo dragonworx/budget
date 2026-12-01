@@ -43,5 +43,15 @@ void main() {
       expect(categoryNameProblem('  CAR   insurance ', list), isNotNull);
       expect(categoryNameProblem('Fuel', list), isNull);
     });
+
+    test('Sync is reserved as a transaction type, not a category name', () {
+      expect(
+        categoryNameProblem('Sync', const []),
+        'Sync is a transaction type, not a category',
+      );
+      expect(categoryNameProblem(' sync ', const []), isNotNull);
+      expect(categoryNameProblem('SYNC', const []), isNotNull);
+      expect(categoryNameProblem('Syncing', const []), isNull);
+    });
   });
 }

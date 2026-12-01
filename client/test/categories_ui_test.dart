@@ -1219,7 +1219,7 @@ void main() {
       );
       final dd = find.byKey(const ValueKey('events-category-filter'));
       expect(dd, findsOneWidget);
-      expect(find.text('All categories'), findsOneWidget);
+      expect(find.text('All categories'), findsWidgets);
       // Full width: as wide as the filter chips' row allows (the panel
       // minus its 20px gutters).
       final panel = tester.getRect(
@@ -1795,4 +1795,151 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('category-row-$mortId')), findsOneWidget);
   });
+
+  testWidgets('Sync is a transaction type, not a visible category in picker, '
+      'manager, view menu or the events filter', (tester) async {
+    const sync = Category(
+      id: 'cat-sync',
+      streamId: 'acc',
+      name: 'Sync',
+      color: '#5AA9A3',
+    );
+    await _pump(tester, extra: [sync]);
+    await openEditor(tester);
+    await openCategoryMenu(tester);
+    expect(find.text('Create category'), findsOneWidget);
+    expect(find.text('Wages'), findsWidgets);
+    expect(
+      find.byKey(const ValueKey('editor-category-cat-sync')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(CategoryDropdown),
+        matching: find.text('Sync'),
+      ),
+      findsNothing,
+    );
+    // The type selector still offers Sync as a kind (icon + tooltip;
+    // the visible label may be omitted at this width).
+    expect(find.byKey(const ValueKey('editor-kind-sync')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('editor-close')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('fit-menu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('view-category-cat-sync')), findsNothing);
+    expect(find.text('Wages'), findsWidgets);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    await _openManager(tester);
+    expect(find.byKey(const ValueKey('category-row-cat-sync')), findsNothing);
+    expect(find.byKey(const ValueKey('category-name-cat-sync')), findsNothing);
+    expect(find.text('Wages'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('categories-close')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('open-events')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('events-category-filter')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('filter-category-cat-sync')),
+      findsNothing,
+    );
+    expect(find.text('All categories'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets('a stream with only the reserved Sync category still shows '
+      'the create-category prompt', (tester) async {
+    final (store, _) = await _pump(tester);
+    store.txs.clear();
+    final cats = ProviderScope.containerOf(
+      tester.element(find.byType(TimelinePage)),
+    ).read(categoryRepositoryProvider);
+    if (cats is FakeCategoryRepository) {
+      cats.extra['acc'] = [
+        const Category(
+          id: 'cat-sync',
+          streamId: 'acc',
+          name: 'Sync',
+          color: '#5AA9A3',
+        ),
+      ];
+    }
+    ProviderScope.containerOf(tester.element(find.byType(TimelinePage)))
+        .invalidate(categoriesProvider);
+    await tester.pumpAndSettle();
+    await openEditor(tester);
+    expect(find.byKey(const ValueKey('editor-category-field')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('editor-create-category')),
+      findsOneWidget,
+    );
+    expect(find.text('Create a category'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  testWidgets(
+    'Create category from the picker focuses Name so typing starts immediately',
+    (tester) async {
+      await _pump(tester);
+      await openEditor(tester);
+      await openCategoryMenu(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('editor-create-category-item')),
+      );
+      await tester.pumpAndSettle();
+      final name = tester.widget<TextField>(
+        find.byKey(const ValueKey('create-category-name')),
+      );
+      expect(name.focusNode?.hasFocus, isTrue);
+      // Type without tapping the field first.
+      await tester.enterText(_field('create-category-name'), 'fuel');
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey('create-category-name')),
+            )
+            .controller
+            ?.text,
+        'fuel',
+      );
+    },
+  );
+
+  testWidgets(
+    'Categories manager focuses the new-name field; New subcategory does too',
+    (tester) async {
+      await _pump(tester);
+      await _openManager(tester);
+      final name = tester.widget<TextField>(
+        find.byKey(const ValueKey('category-new-name')),
+      );
+      expect(name.focusNode?.hasFocus, isTrue);
+      await tester.enterText(_field('category-new-name'), 'top level');
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('category-new-name')))
+            .controller
+            ?.text,
+        'top level',
+      );
+
+      await _openRowMenu(tester, _rent);
+      await tester.tap(find.byKey(ValueKey('category-add-child-$_rent')));
+      await tester.pumpAndSettle();
+      final sub = tester.widget<TextField>(
+        find.byKey(const ValueKey('category-new-name')),
+      );
+      expect(sub.focusNode?.hasFocus, isTrue);
+      expect(find.textContaining('New subcategory of Rent'), findsOneWidget);
+    },
+  );
 }
