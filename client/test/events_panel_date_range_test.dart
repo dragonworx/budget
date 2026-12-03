@@ -127,6 +127,16 @@ void main() {
   );
   final june = ev('june', name: 'June once', start: DateTime(2026, 6, 15));
   final sept = ev('sept', name: 'September once', start: DateTime(2026, 9, 15));
+  final thursday = ev(
+    'thu',
+    name: 'Thursday once',
+    start: DateTime(2026, 11, 26),
+  );
+  final wednesday = ev(
+    'wed',
+    name: 'Wednesday once',
+    start: DateTime(2026, 11, 25),
+  );
 
   test('predicate: schedule, bounds, skip, hidden, type and category', () {
     withClock(Clock.fixed(_today), () {
@@ -205,7 +215,15 @@ void main() {
     });
   });
 
-  final fixture = [june, sept, weekly, onceLastYear, onStart];
+  final fixture = [
+    june,
+    sept,
+    weekly,
+    onceLastYear,
+    onStart,
+    thursday,
+    wednesday,
+  ];
 
   Future<void> pumpPanel(
     WidgetTester tester, {
@@ -388,5 +406,123 @@ void main() {
     );
     expect(find.byKey(const ValueKey('date-range-preset')), findsOneWidget);
     expect(find.byKey(const ValueKey('panel-view-only')), findsOneWidget);
+  });
+
+  testWidgets('Daily shows only that day\'s transactions', (tester) async {
+    final range = ValueNotifier(preset(DateRangePreset.daily));
+    addTearDown(range.dispose);
+    await withClock(Clock.fixed(_today), () async {
+      await pumpPanel(tester, size: const Size(390, 844), range: range);
+      expect(find.text('Daily'), findsWidgets);
+      expect(find.text('Today · Thu 26 Nov 2026'), findsOneWidget);
+      expect(find.text('Thursday once'), findsOneWidget);
+      expect(find.text('Wednesday once'), findsNothing);
+      expect(find.text('June once'), findsNothing);
+      expect(find.text('On start'), findsNothing);
+      expect(find.text('Weekly'), findsNothing);
+    });
+  });
+
+  testWidgets('Daily prev/next and Today change the list', (tester) async {
+    late DateRange got;
+    final range = ValueNotifier(preset(DateRangePreset.daily));
+    addTearDown(range.dispose);
+    await withClock(Clock.fixed(_today), () async {
+      await pumpPanel(
+        tester,
+        size: const Size(390, 844),
+        range: range,
+        onChanged: (r) {
+          got = r;
+          range.value = r;
+        },
+      );
+      await tester.tap(find.byKey(const ValueKey('date-range-prev-day')));
+      await tester.pumpAndSettle();
+      expect(got, DateRange.forDay(DateTime(2026, 11, 25)));
+      expect(find.text('Wednesday once'), findsOneWidget);
+      expect(find.text('Thursday once'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('date-range-today')));
+      await tester.pumpAndSettle();
+      expect(got.preset, DateRangePreset.daily);
+      expect(got.start, DateTime(2026, 11, 26));
+      expect(find.text('Thursday once'), findsOneWidget);
+    });
+  });
+
+  testWidgets('Daily persists across a reload', (tester) async {
+    await withClock(Clock.fixed(_today), () async {
+      saveDateRange(DateRange.forDay(DateTime(2026, 11, 25)));
+      final range = ValueNotifier(loadDateRange());
+      addTearDown(range.dispose);
+      await pumpPanel(tester, size: const Size(390, 844), range: range);
+      expect(find.text('Daily'), findsWidgets);
+      expect(find.text('Wed 25 Nov 2026'), findsOneWidget);
+      expect(find.text('Wednesday once'), findsOneWidget);
+      expect(find.text('Thursday once'), findsNothing);
+
+      // A fresh widget tree, as after a reload, reads the same prefs.
+      final reloaded = ValueNotifier(loadDateRange());
+      addTearDown(reloaded.dispose);
+      await pumpPanel(tester, size: const Size(390, 844), range: reloaded);
+      expect(reloaded.value.preset, DateRangePreset.daily);
+      expect(reloaded.value.start, DateTime(2026, 11, 25));
+      expect(find.text('Daily'), findsWidgets);
+      expect(find.text('Wed 25 Nov 2026'), findsOneWidget);
+      expect(find.text('Wednesday once'), findsOneWidget);
+    });
+  });
+
+  testWidgets('picking Daily writes today and survives a reload', (
+    tester,
+  ) async {
+    DateRange? got;
+    final range = ValueNotifier(DateRange.allTime);
+    addTearDown(range.dispose);
+    await withClock(Clock.fixed(_today), () async {
+      await pumpPanel(
+        tester,
+        size: const Size(390, 844),
+        range: range,
+        onChanged: (r) {
+          got = r;
+          range.value = r;
+          saveDateRange(r);
+        },
+      );
+      await tester.tap(find.byKey(const ValueKey('date-range-preset')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Daily').last);
+      await tester.pumpAndSettle();
+      expect(got?.preset, DateRangePreset.daily);
+      expect(got?.start, DateTime(2026, 11, 26));
+      expect(find.text('Thursday once'), findsOneWidget);
+
+      final reloaded = ValueNotifier(loadDateRange());
+      addTearDown(reloaded.dispose);
+      await pumpPanel(tester, size: const Size(390, 844), range: reloaded);
+      expect(reloaded.value.preset, DateRangePreset.daily);
+      expect(reloaded.value.start, DateTime(2026, 11, 26));
+      expect(find.text('Today · Thu 26 Nov 2026'), findsOneWidget);
+      expect(find.text('Thursday once'), findsOneWidget);
+    });
+  });
+
+  testWidgets('Daily at 320px shows the date and does not overflow', (
+    tester,
+  ) async {
+    final range = ValueNotifier(preset(DateRangePreset.daily));
+    addTearDown(range.dispose);
+    await withClock(Clock.fixed(_today), () async {
+      await pumpPanel(tester, size: const Size(320, 640), range: range);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Daily'), findsWidgets);
+      final date = tester.getRect(
+        find.byKey(const ValueKey('date-range-daily-date')),
+      );
+      expect(date.left, greaterThanOrEqualTo(-0.5));
+      expect(date.right, lessThanOrEqualTo(320.5));
+      expect(find.text('Today · Thu 26 Nov 2026'), findsOneWidget);
+    });
   });
 }

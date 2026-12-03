@@ -521,7 +521,7 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
       title: 'Move to ${dest.name}?',
       message: series
           ? 'This moves the whole series, including every occurrence, '
-              'and keeps the same dates, amount, category and label.'
+                'and keeps the same dates, amount, category and label.'
           : 'This keeps the same date, amount, category and label.',
       confirmLabel: 'Move',
       isDestructive: false,
@@ -558,9 +558,9 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
                       .move(moved, fromId);
                   final ctx = scaffoldMessengerKey.currentContext;
                   if (ctx != null && ctx.mounted) {
-                    GoRouter.maybeOf(ctx)?.go(
-                      '/streams/$fromId/timeline?transactions=${moved.id}',
-                    );
+                    GoRouter.maybeOf(
+                      ctx,
+                    )?.go('/streams/$fromId/timeline?transactions=${moved.id}');
                   }
                 } catch (e) {
                   messenger.showSnackBar(
@@ -1142,7 +1142,9 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
         icon: Icons.filter_alt_off_rounded,
         title: 'No matches',
         message: dateIsOnlyFilter
-            ? 'No transactions in this range.'
+            ? (range.isDaily
+                  ? 'No transactions on this day.'
+                  : 'No transactions in this range.')
             : cat == null
             ? 'No events match the filter.'
             : 'No events in category ${cat.name} match the filter.',
