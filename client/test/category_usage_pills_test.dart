@@ -2,6 +2,7 @@
 // leaves, tap selects the category (and the dropdown) without saving,
 // hidden when the type is Sync, omitted reserved Sync category.
 import 'package:budget_client/data/category_tree.dart';
+import 'package:budget_client/features/categories/category_usage_pills.dart';
 import 'package:budget_client/data/models.dart';
 import 'package:budget_client/features/events/event_editor.dart';
 import 'package:budget_client/state/providers.dart';
@@ -256,4 +257,65 @@ void main() {
       findsOneWidget,
     );
   });
+
+  test('categoryPillFill darkens light colours so white text has contrast', () {
+    final dark = categoryPillFill(const Color(0xFF5B7A2A));
+    expect(dark, const Color(0xFF5B7A2A));
+    final yellow = categoryPillFill(const Color(0xFFFFFF00));
+    expect(yellow, isNot(const Color(0xFFFFFF00)));
+    expect(
+      (1.05) / (yellow.computeLuminance() + 0.05),
+      greaterThanOrEqualTo(4.5),
+    );
+    final white = categoryPillFill(Colors.white);
+    expect(
+      (1.05) / (white.computeLuminance() + 0.05),
+      greaterThanOrEqualTo(4.5),
+    );
+  });
+
+  testWidgets(
+    'pill labels are white on solid fills, selected has a white ring',
+    (tester) async {
+      await pumpPills(
+        tester,
+        usage: {fakeCategoryId('Rent'): const CategoryUse(count: 2)},
+      );
+      await tester.tap(
+        find.byKey(ValueKey('editor-category-pill-${fakeCategoryId('Fuel')}')),
+      );
+      await tester.pumpAndSettle();
+
+      final row = find.byKey(const ValueKey('editor-category-pills'));
+      final labels = tester.widgetList<Text>(
+        find.descendant(of: row, matching: find.byType(Text)),
+      );
+      expect(labels, isNotEmpty);
+      for (final t in labels) {
+        expect(t.style?.color, Colors.white);
+      }
+
+      final boxes = tester.widgetList<AnimatedContainer>(
+        find.descendant(of: row, matching: find.byType(AnimatedContainer)),
+      );
+      expect(boxes.length, labels.length);
+      var sawSelected = false;
+      var sawUnselected = false;
+      for (final box in boxes) {
+        final d = box.decoration! as BoxDecoration;
+        expect(d.color, isNotNull);
+        expect(d.color!.a, greaterThan(0.99));
+        final border = d.border! as Border;
+        if (border.top.width >= 2) {
+          sawSelected = true;
+          expect(border.top.color, Colors.white);
+        } else {
+          sawUnselected = true;
+          expect(border.top.width, 1);
+        }
+      }
+      expect(sawSelected, isTrue);
+      expect(sawUnselected, isTrue);
+    },
+  );
 }

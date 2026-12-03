@@ -4,6 +4,19 @@ import '../../theme/app_theme.dart';
 import '../../data/models.dart';
 import '../timeline/stack_lanes.dart' show colorFromHex;
 
+/// Solid fill for a category pill so white label text stays readable.
+/// Light category colours are darkened until contrast with white is at least 4.5:1.
+Color categoryPillFill(Color color) {
+  const minContrast = 4.5;
+  var fill = color;
+  for (var i = 0; i < 16; i++) {
+    final contrast = (1.05) / (fill.computeLuminance() + 0.05);
+    if (contrast >= minContrast) return fill;
+    fill = Color.lerp(fill, const Color(0xFF000000), 0.2)!;
+  }
+  return fill;
+}
+
 /// A single horizontally scrolling row of compact category pills.
 /// Tapping a pill selects that category; it never saves a transaction.
 class CategoryUsagePills extends StatelessWidget {
@@ -36,7 +49,9 @@ class CategoryUsagePills extends StatelessWidget {
         itemBuilder: (context, i) {
           final c = categories[i];
           final selected = c.id == selectedId;
-          final color = colorFromHex(c.color) ?? AppTheme.accent;
+          final color = categoryPillFill(
+            colorFromHex(c.color) ?? AppTheme.accent,
+          );
           return Semantics(
             button: enabled,
             selected: selected,
@@ -54,10 +69,12 @@ class CategoryUsagePills extends StatelessWidget {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: color.withValues(alpha: selected ? 0.28 : 0.12),
+                    color: color,
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
-                      color: color.withValues(alpha: selected ? 1 : 0.45),
+                      color: selected
+                          ? Colors.white
+                          : Colors.white.withValues(alpha: 0.22),
                       width: selected ? 2 : 1,
                     ),
                   ),
@@ -66,7 +83,7 @@ class CategoryUsagePills extends StatelessWidget {
                     maxLines: 1,
                     softWrap: false,
                     style: theme.textTheme.labelSmall?.copyWith(
-                      color: color,
+                      color: Colors.white,
                       fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                     ),
                   ),
