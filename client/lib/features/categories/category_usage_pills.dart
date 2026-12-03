@@ -17,6 +17,9 @@ Color categoryPillFill(Color color) {
   return fill;
 }
 
+/// Height of one pill. The row is this plus 2px vertical list padding.
+const double categoryPillHeight = 32;
+
 /// A single horizontally scrolling row of compact category pills.
 /// Tapping a pill selects that category; it never saves a transaction.
 class CategoryUsagePills extends StatelessWidget {
@@ -37,9 +40,11 @@ class CategoryUsagePills extends StatelessWidget {
   Widget build(BuildContext context) {
     if (categories.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
+    final baseStyle = theme.textTheme.labelSmall;
+    final fontSize = baseStyle?.fontSize ?? 11;
     return SizedBox(
       key: const ValueKey('editor-category-pills'),
-      height: 36,
+      height: categoryPillHeight + 4,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         primary: false,
@@ -52,6 +57,7 @@ class CategoryUsagePills extends StatelessWidget {
           final color = categoryPillFill(
             colorFromHex(c.color) ?? AppTheme.accent,
           );
+          final weight = selected ? FontWeight.w800 : FontWeight.w600;
           return Semantics(
             button: enabled,
             selected: selected,
@@ -64,10 +70,9 @@ class CategoryUsagePills extends StatelessWidget {
                 borderRadius: BorderRadius.circular(999),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 120),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
+                  height: categoryPillHeight,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: color,
                     borderRadius: BorderRadius.circular(999),
@@ -82,9 +87,25 @@ class CategoryUsagePills extends StatelessWidget {
                     c.name,
                     maxLines: 1,
                     softWrap: false,
-                    style: theme.textTheme.labelSmall?.copyWith(
+                    textAlign: TextAlign.center,
+                    style: baseStyle?.copyWith(
                       color: Colors.white,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                      fontWeight: weight,
+                      height: 1.0,
+                      leadingDistribution: TextLeadingDistribution.even,
+                    ),
+                    textHeightBehavior: const TextHeightBehavior(
+                      applyHeightToFirstAscent: false,
+                      applyHeightToLastDescent: false,
+                      leadingDistribution: TextLeadingDistribution.even,
+                    ),
+                    strutStyle: StrutStyle(
+                      fontSize: fontSize,
+                      height: 1,
+                      leading: 0,
+                      fontWeight: weight,
+                      forceStrutHeight: true,
+                      leadingDistribution: TextLeadingDistribution.even,
                     ),
                   ),
                 ),

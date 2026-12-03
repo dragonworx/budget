@@ -318,4 +318,36 @@ void main() {
       expect(sawUnselected, isTrue);
     },
   );
+
+  testWidgets('pill labels are vertically centred in each pill', (
+    tester,
+  ) async {
+    await pumpPills(
+      tester,
+      usage: {fakeCategoryId('Rent'): const CategoryUse(count: 2)},
+    );
+    for (final name in ['Rent', 'Fuel', 'Zoo', 'Bills']) {
+      final pill = find.byKey(
+        ValueKey('editor-category-pill-${fakeCategoryId(name)}'),
+      );
+      expect(pill, findsOneWidget, reason: name);
+      final pillRect = tester.getRect(pill);
+      expect(pillRect.height, categoryPillHeight);
+      final label = find.descendant(of: pill, matching: find.byType(Text));
+      expect(label, findsOneWidget, reason: name);
+      final labelRect = tester.getRect(label);
+      expect(
+        (labelRect.center.dy - pillRect.center.dy).abs(),
+        lessThanOrEqualTo(1.0),
+        reason:
+            '$name label cy=${labelRect.center.dy} pill cy=${pillRect.center.dy} '
+            'label=$labelRect pill=$pillRect',
+      );
+      final text = tester.widget<Text>(label);
+      expect(text.textHeightBehavior?.applyHeightToFirstAscent, isFalse);
+      expect(text.textHeightBehavior?.applyHeightToLastDescent, isFalse);
+      expect(text.style?.leadingDistribution, TextLeadingDistribution.even);
+      expect(text.strutStyle?.forceStrutHeight, isTrue);
+    }
+  });
 }
