@@ -17,6 +17,12 @@ void main() {
       expect(DateRange.allTime.start, isNull);
       expect(DateRange.allTime.end, isNull);
 
+      final daily = DateRange.fromPreset(DateRangePreset.daily);
+      expect(daily.start, d(2026, 11, 26));
+      expect(daily.end, d(2026, 11, 26));
+      expect(daily.preset, DateRangePreset.daily);
+      expect(DateRange.forDay(d(2026, 11, 10)).preset, DateRangePreset.daily);
+
       final thisWeek = DateRange.fromPreset(DateRangePreset.thisWeek);
       expect(thisWeek.start, d(2026, 11, 23));
       expect(thisWeek.end, d(2026, 11, 29));
@@ -107,6 +113,13 @@ void main() {
       // Unordered edges are ordered.
       final swapped = DateRange.fromDates(d(2026, 11, 30), d(2026, 11, 1));
       expect(swapped.preset, DateRangePreset.thisMonth);
+
+      final today = DateRange.fromDates(d(2026, 11, 26), d(2026, 11, 26));
+      expect(today.preset, DateRangePreset.daily);
+      expect(today.start, d(2026, 11, 26));
+      final other = DateRange.fromDates(d(2026, 11, 10), d(2026, 11, 10));
+      expect(other.preset, DateRangePreset.daily);
+      expect(other.start, d(2026, 11, 10));
     });
   });
 
@@ -137,64 +150,156 @@ void main() {
     saveDateRange(DateRange.allTime);
     expect(loadDateRange(), DateRange.allTime);
     expect(appPrefs.getString(PrefKeys.dateRangeCustomFrom), isNull);
+
+    withClock(Clock.fixed(d(2026, 11, 26)), () {
+      saveDateRange(DateRange.forDay(d(2026, 11, 10)));
+      expect(appPrefs.getString(PrefKeys.dateRangePreset), 'daily');
+      expect(appPrefs.getString(PrefKeys.dateRangeCustomFrom), '2026-11-10');
+    });
+    withClock(Clock.fixed(d(2026, 12, 5)), () {
+      final r = loadDateRange();
+      expect(r.preset, DateRangePreset.daily);
+      expect(r.start, d(2026, 11, 10));
+      expect(r.end, d(2026, 11, 10));
+    });
   });
 
-  testWidgets('the dropdown lists the six named presets, not Custom', (
-    tester,
-  ) async {
-    DateRange current = DateRange.allTime;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: StatefulBuilder(
-            builder: (context, setState) => DateRangePresetControl(
-              range: current,
-              onChanged: (r) => setState(() => current = r),
+  testWidgets(
+    'the dropdown lists the named presets, including Daily, not Custom',
+    (tester) async {
+      DateRange current = DateRange.allTime;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => DateRangePresetControl(
+                range: current,
+                onChanged: (r) => setState(() => current = r),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    expect(find.text('All time'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('date-range-preset')));
-    await tester.pumpAndSettle();
-    for (final p in DateRangePreset.menu) {
-      expect(find.text(p.label), findsWidgets);
-    }
-    expect(find.text('Custom'), findsNothing);
-    await tester.tap(find.text('Last month').last);
-    await tester.pumpAndSettle();
-    expect(current.preset, DateRangePreset.lastMonth);
-  });
+      );
+      expect(find.text('All time'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('date-range-preset')));
+      await tester.pumpAndSettle();
+      for (final p in DateRangePreset.menu) {
+        expect(find.text(p.label), findsWidgets);
+      }
+      expect(find.text('Custom'), findsNothing);
+      await tester.tap(find.text('Last month').last);
+      await tester.pumpAndSettle();
+      expect(current.preset, DateRangePreset.lastMonth);
+    },
+  );
 
-  testWidgets('the menu stays inside the viewport when opened at the bottom of a 320×568 screen', (
+  testWidgets(
+    'the menu stays inside the viewport when opened at the bottom of a 320×568 screen',
+    (tester) async {
+      const size = Size(320, 568);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomRight,
+              child: DateRangePresetControl(
+                range: DateRange.allTime,
+                onChanged: _ignore,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('date-range-preset')));
+      await tester.pumpAndSettle();
+      final panel = find.byKey(const ValueKey('app-menu-panel'));
+      expect(panel, findsOneWidget);
+      final r = tester.getRect(panel);
+      expect(r.left, greaterThanOrEqualTo(8 - 0.5));
+      expect(r.top, greaterThanOrEqualTo(8 - 0.5));
+      expect(r.right, lessThanOrEqualTo(size.width - 8 + 0.5));
+      expect(r.bottom, lessThanOrEqualTo(size.height - 8 + 0.5));
+      final anchor = tester.getRect(
+        find.byKey(const ValueKey('date-range-preset')),
+      );
+      expect(r.bottom, lessThanOrEqualTo(anchor.top + 0.5));
+    },
+  );
+
+  testWidgets('Daily shows the date and prev/next/Today navigate', (
     tester,
   ) async {
+    late DateRange current;
+    await withClock(Clock.fixed(d(2026, 11, 26)), () async {
+      current = DateRange.fromPreset(DateRangePreset.daily);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => DateRangePresetControl(
+                range: current,
+                onChanged: (r) => setState(() => current = r),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Daily'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('date-range-daily-date')),
+        findsOneWidget,
+      );
+      expect(find.text('Today · Thu 26 Nov 2026'), findsOneWidget);
+      // Already today: the Today button is present but disabled.
+      final todayBtn = tester.widget<TextButton>(
+        find.byKey(const ValueKey('date-range-today')),
+      );
+      expect(todayBtn.onPressed, isNull);
+
+      await tester.tap(find.byKey(const ValueKey('date-range-prev-day')));
+      await tester.pumpAndSettle();
+      expect(current, DateRange.forDay(d(2026, 11, 25)));
+      expect(find.text('Wed 25 Nov 2026'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('date-range-today')));
+      await tester.pumpAndSettle();
+      expect(current, DateRange.fromPreset(DateRangePreset.daily));
+      expect(find.text('Today · Thu 26 Nov 2026'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('date-range-next-day')));
+      await tester.pumpAndSettle();
+      expect(current, DateRange.forDay(d(2026, 11, 27)));
+      expect(find.text('Fri 27 Nov 2026'), findsOneWidget);
+    });
+  });
+
+  testWidgets('Daily date stays visible at 320px', (tester) async {
     const size = Size(320, 568);
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: Align(
-            alignment: Alignment.bottomRight,
-            child: DateRangePresetControl(range: DateRange.allTime, onChanged: _ignore),
+    await withClock(Clock.fixed(d(2026, 11, 26)), () async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DateRangePresetControl(
+              range: DateRange.fromPreset(DateRangePreset.daily),
+              onChanged: _ignore,
+            ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.byKey(const ValueKey('date-range-preset')));
-    await tester.pumpAndSettle();
-    final panel = find.byKey(const ValueKey('app-menu-panel'));
-    expect(panel, findsOneWidget);
-    final r = tester.getRect(panel);
-    expect(r.left, greaterThanOrEqualTo(8 - 0.5));
-    expect(r.top, greaterThanOrEqualTo(8 - 0.5));
-    expect(r.right, lessThanOrEqualTo(size.width - 8 + 0.5));
-    expect(r.bottom, lessThanOrEqualTo(size.height - 8 + 0.5));
-    final anchor = tester.getRect(find.byKey(const ValueKey('date-range-preset')));
-    expect(r.bottom, lessThanOrEqualTo(anchor.top + 0.5));
+      );
+      final date = tester.getRect(
+        find.byKey(const ValueKey('date-range-daily-date')),
+      );
+      expect(find.text('Today · Thu 26 Nov 2026'), findsOneWidget);
+      expect(date.left, greaterThanOrEqualTo(-0.5));
+      expect(date.right, lessThanOrEqualTo(320.5));
+      expect(tester.takeException(), isNull);
+    });
   });
 }
 

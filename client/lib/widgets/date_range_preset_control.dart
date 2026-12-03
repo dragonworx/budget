@@ -1,14 +1,17 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../features/timeline/date_range.dart';
+import '../features/timeline/zoom_level.dart' show dateOnly;
 import '../theme/app_theme.dart';
 import 'app_menu_anchor.dart';
 
 /// Compact dropdown for the shared date range. The menu lists only the
-/// six named presets; Custom is only the closed label when the current
-/// dates do not match one. Optional muted dates sit beside the label
-/// when there is room, and are dropped first at tight widths.
+/// named presets; Custom is only the closed label when the current dates
+/// do not match one. Optional muted dates sit beside the label when there
+/// is room, and are dropped first at tight widths. Daily always shows the
+/// selected date plus previous / next / Today controls.
 class DateRangePresetControl extends StatelessWidget {
   const DateRangePresetControl({
     super.key,
@@ -20,13 +23,26 @@ class DateRangePresetControl extends StatelessWidget {
   final DateRange range;
   final ValueChanged<DateRange> onChanged;
 
-  /// When false, only the preset name is shown (no date suffix).
+  /// When false, only the preset name is shown (no date suffix). Daily
+  /// still shows its date on the navigation row.
   final bool showDates;
 
   @override
   Widget build(BuildContext context) {
+    final dropdown = _dropdown(context);
+    if (!range.isDaily || range.start == null) return dropdown;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [dropdown, _dailyNav(context)],
+    );
+  }
+
+  Widget _dropdown(BuildContext context) {
     final label = range.preset.label;
-    final dates = _dateSuffix(range);
+    // Daily shows the date on the nav row, so the closed dropdown stays
+    // just "Daily" even when there is room for a suffix.
+    final dates = range.isDaily ? null : _dateSuffix(range);
     return LayoutBuilder(
       builder: (context, c) {
         final style = Theme.of(context).textTheme.bodyMedium;
@@ -66,18 +82,15 @@ class DateRangePresetControl extends StatelessWidget {
             child: Tooltip(
               message: 'Date range',
               child: InkWell(
-                onTap: () => controller.isOpen
-                    ? controller.close()
-                    : controller.open(),
+                onTap: () =>
+                    controller.isOpen ? controller.close() : controller.open(),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 4,
                     vertical: 6,
                   ),
                   child: Row(
-                    mainAxisSize: bounded
-                        ? MainAxisSize.max
-                        : MainAxisSize.min,
+                    mainAxisSize: bounded ? MainAxisSize.max : MainAxisSize.min,
                     children: [
                       if (bounded) Expanded(child: text) else text,
                       const SizedBox(width: 2),
@@ -90,6 +103,50 @@ class DateRangePresetControl extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _dailyNav(BuildContext context) {
+    final day = dateOnly(range.start!);
+    final today = dateOnly(clock.now());
+    final isToday = day == today;
+    final formatted = DateFormat('EEE d MMM y').format(day);
+    final label = isToday ? 'Today · $formatted' : formatted;
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        IconButton(
+          key: const ValueKey('date-range-prev-day'),
+          tooltip: 'Previous day',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.chevron_left_rounded),
+          onPressed: () => onChanged(range.shiftDays(-1)),
+        ),
+        Expanded(
+          child: Text(
+            label,
+            key: const ValueKey('date-range-daily-date'),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyMedium,
+          ),
+        ),
+        TextButton(
+          key: const ValueKey('date-range-today'),
+          onPressed: isToday
+              ? null
+              : () => onChanged(DateRange.fromPreset(DateRangePreset.daily)),
+          child: const Text('Today'),
+        ),
+        IconButton(
+          key: const ValueKey('date-range-next-day'),
+          tooltip: 'Next day',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.chevron_right_rounded),
+          onPressed: () => onChanged(range.shiftDays(1)),
+        ),
+      ],
     );
   }
 

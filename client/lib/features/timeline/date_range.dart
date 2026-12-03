@@ -10,6 +10,7 @@ import 'zoom_level.dart' show dateOnly;
 /// when the current dates do not match a named preset.
 enum DateRangePreset {
   allTime,
+  daily,
   thisWeek,
   lastWeek,
   thisMonth,
@@ -20,6 +21,7 @@ enum DateRangePreset {
   /// Labels, matching the menu order (Custom is not listed).
   String get label => switch (this) {
     DateRangePreset.allTime => 'All time',
+    DateRangePreset.daily => 'Daily',
     DateRangePreset.thisWeek => 'This week',
     DateRangePreset.lastWeek => 'Last week',
     DateRangePreset.thisMonth => 'This month',
@@ -28,9 +30,10 @@ enum DateRangePreset {
     DateRangePreset.custom => 'Custom',
   };
 
-  /// The six named presets, in menu order.
+  /// The named presets, in menu order.
   static const menu = [
     DateRangePreset.allTime,
+    DateRangePreset.daily,
     DateRangePreset.thisWeek,
     DateRangePreset.lastWeek,
     DateRangePreset.thisMonth,
@@ -63,6 +66,17 @@ class DateRange {
   bool get isAllTime =>
       preset == DateRangePreset.allTime || (start == null && end == null);
 
+  bool get isDaily => preset == DateRangePreset.daily;
+
+  /// The single day of a Daily range (null otherwise).
+  DateTime? get day => isDaily && start != null ? dateOnly(start!) : null;
+
+  /// Daily, shifted by [days] calendar days. Other presets are ignored.
+  DateRange shiftDays(int days) {
+    final d = day ?? dateOnly(clock.now());
+    return DateRange.forDay(DateTime(d.year, d.month, d.day + days));
+  }
+
   /// A named preset (including All time) resolved from [now] (or
   /// [clock.now]). [custom] is rejected — use [fromDates].
   factory DateRange.fromPreset(DateRangePreset preset, [DateTime? now]) {
@@ -74,8 +88,15 @@ class DateRange {
     return DateRange(start: period.start, end: period.end, preset: preset);
   }
 
+  /// A single calendar day, labelled Daily.
+  factory DateRange.forDay(DateTime day) {
+    final d = dateOnly(day);
+    return DateRange(start: d, end: d, preset: DateRangePreset.daily);
+  }
+
   /// Explicit inclusive dates. If they exactly equal a named preset's
-  /// current period (from [now]), that preset is used; otherwise Custom.
+  /// current period (from [now]), that preset is used; a single day is
+  /// Daily; otherwise Custom.
   factory DateRange.fromDates(DateTime start, DateTime end, [DateTime? now]) {
     final a = dateOnly(start);
     final b = dateOnly(end);
@@ -83,11 +104,14 @@ class DateRange {
     final hi = a.isBefore(b) ? b : a;
     for (final p in DateRangePreset.menu) {
       if (p == DateRangePreset.allTime) continue;
+      // Daily's current period is today; other single days are handled below.
+      if (p == DateRangePreset.daily) continue;
       final period = periodOf(p, now);
       if (period.start == lo && period.end == hi) {
         return DateRange(start: lo, end: hi, preset: p);
       }
     }
+    if (lo == hi) return DateRange.forDay(lo);
     return DateRange(start: lo, end: hi, preset: DateRangePreset.custom);
   }
 
@@ -116,6 +140,8 @@ class DateRange {
 ]) {
   final today = dateOnly(now ?? clock.now());
   switch (preset) {
+    case DateRangePreset.daily:
+      return (start: today, end: today);
     case DateRangePreset.thisWeek:
       final start = _mondayOnOrBefore(today);
       return (start: start, end: _addCalendarDays(start, 6));
@@ -146,12 +172,15 @@ DateTime _addCalendarDays(DateTime day, int days) =>
     DateTime(day.year, day.month, day.day + days);
 
 /// Persist [range] on this device. Relative presets store only the name;
-/// Custom also stores its dates.
+/// Custom and Daily also store their dates (Daily is one day).
 void saveDateRange(DateRange range, {AppPrefs prefs = appPrefs}) {
   prefs.setString(PrefKeys.dateRangePreset, range.preset.name);
-  if (range.preset == DateRangePreset.custom &&
+  final storeDates =
+      (range.preset == DateRangePreset.custom ||
+          range.preset == DateRangePreset.daily) &&
       range.start != null &&
-      range.end != null) {
+      range.end != null;
+  if (storeDates) {
     prefs.setString(PrefKeys.dateRangeCustomFrom, formatDate(range.start!));
     prefs.setString(PrefKeys.dateRangeCustomTo, formatDate(range.end!));
   } else {
@@ -161,20 +190,30 @@ void saveDateRange(DateRange range, {AppPrefs prefs = appPrefs}) {
 }
 
 /// Restore the last chosen preset. Relative presets are recomputed from
-/// [now] (or [clock.now]); a stored Custom range is restored as those
-/// exact dates. Invalid or missing storage is All time.
+/// [now] (or [clock.now]); a stored Custom or Daily range is restored as
+/// those exact dates. Invalid or missing storage is All time, except a
+/// Daily preset with no date, which becomes today.
 DateRange loadDateRange({AppPrefs prefs = appPrefs, DateTime? now}) {
   final preset =
       DateRangePreset.tryParse(prefs.getString(PrefKeys.dateRangePreset)) ??
       DateRangePreset.allTime;
-  if (preset == DateRangePreset.custom) {
+  if (preset == DateRangePreset.custom || preset == DateRangePreset.daily) {
     final from = prefs.getString(PrefKeys.dateRangeCustomFrom);
     final to = prefs.getString(PrefKeys.dateRangeCustomTo);
-    if (from == null || to == null) return DateRange.allTime;
+    if (from == null || to == null) {
+      return preset == DateRangePreset.daily
+          ? DateRange.fromPreset(DateRangePreset.daily, now)
+          : DateRange.allTime;
+    }
     try {
+      if (preset == DateRangePreset.daily) {
+        return DateRange.forDay(parseDate(from));
+      }
       return DateRange.fromDates(parseDate(from), parseDate(to), now);
     } on FormatException {
-      return DateRange.allTime;
+      return preset == DateRangePreset.daily
+          ? DateRange.fromPreset(DateRangePreset.daily, now)
+          : DateRange.allTime;
     }
   }
   return DateRange.fromPreset(preset, now);
