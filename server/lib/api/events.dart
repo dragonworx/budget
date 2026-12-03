@@ -167,7 +167,10 @@ Router eventsRouter(Session conn) {
             },
           );
         }
-        return (await events.get(id))!;
+        final saved = (await events.get(id))!;
+        await recordEventCategoryUse(tx, request, saved,
+            previousCategoryId: existing.categoryId);
+        return saved;
       });
       return jsonOk(withResolvedFlag(event.toJson(), prep.resolvedDifferently));
     } on OffsetLinkError catch (e) {

@@ -20,6 +20,7 @@ import 'json_helpers.dart';
 //   GET    /<a>/categories/<c>/delete-preview  {events, counterparts, children}
 //   DELETE /<a>/categories/<c>        deletes it, descendants, and their events
 //   DELETE /<a>/categories/<c>/events deletes all its events, keeps it
+//   GET    /<a>/category-usage         list by use count, unused A–Z
 //   GET    /<a>/category-favorites
 //   PUT    /<a>/categories/<c>/favorite
 //   DELETE /<a>/categories/<c>/favorite
@@ -188,6 +189,12 @@ void attachCategoryRoutes(Router router, Session conn) {
     }
   });
 
+  router.get('/<a>/category-usage', (Request r, String a) async {
+    final me = requireAuth(r).user.id;
+    final list = await CategoryRepo(conn).listUsage(me, a);
+    return jsonOk({'categories': list});
+  });
+
   router.get('/<a>/category-favorites', (Request r, String a) async {
     final me = requireAuth(r).user.id;
     final list = await CategoryRepo(conn).listFavorites(me, a);
@@ -270,4 +277,23 @@ Future<String?> resolveEventCategory(
     return c.name;
   }
   return repo.nameFor(streamId, body['categoryId'], legacyName);
+}
+
+/// Record a category assignment on a saved event: on create, and on
+/// edit only when the category actually changed. Sync has no category.
+Future<void> recordEventCategoryUse(
+  Session tx,
+  Request request,
+  BudgetEvent event, {
+  String? previousCategoryId,
+}) async {
+  if (event.isSync) return;
+  final id = event.categoryId;
+  if (id == null || id.isEmpty) return;
+  if (previousCategoryId != null && previousCategoryId == id) return;
+  await CategoryRepo(tx).recordAssignment(
+    userId: requireAuth(request).user.id,
+    streamId: event.streamId,
+    categoryId: id,
+  );
 }

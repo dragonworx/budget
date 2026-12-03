@@ -207,6 +207,8 @@ Router buildStreamsApi(Session conn) {
           // Already resolved (prep): no re-resolve or re-read needed.
           await VariableService(tx).afterEventCreate([created.id]);
         }
+        created = (await events.get(created.id))!;
+        await recordEventCategoryUse(tx, request, created);
         return created;
       });
       return jsonOk(withResolvedFlag(event.toJson(), prep.resolvedDifferently),

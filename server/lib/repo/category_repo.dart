@@ -695,6 +695,99 @@ class CategoryRepo {
       parameters: {'c': dest.id, 'e': eventId},
     );
   }
+
+  /// Count a category assignment by [userId] on [streamId].
+  Future<void> recordAssignment({
+    required String userId,
+    required String streamId,
+    required String categoryId,
+  }) async {
+    final c = await get(categoryId);
+    if (c == null || c.streamId != streamId) return;
+    if (isSyncName(c.name)) return;
+    await _conn.execute(
+      Sql.named('INSERT INTO category_usage '
+          '(user_id, stream_id, category_id, use_count, last_used_at) '
+          'VALUES (@u::uuid, @s::uuid, @c::uuid, 1, now()) '
+          'ON CONFLICT (user_id, stream_id, category_id) DO UPDATE SET '
+          'use_count = category_usage.use_count + 1, '
+          'last_used_at = now()'),
+      parameters: {'u': userId, 's': streamId, 'c': categoryId},
+    );
+  }
+
+  /// Visible, assignable categories of [streamId] for [userId], most used
+  /// first, then unused alphabetically. Excludes Sync, hidden branches,
+  /// and folders (only leaves can be assigned).
+  Future<List<Map<String, Object?>>> listUsage(
+      String userId, String streamId) async {
+    final all = await listByStream(streamId);
+    final byId = {for (final c in all) c.id: c};
+    final hasChild = {
+      for (final c in all)
+        if (c.parentId != null) c.parentId!
+    };
+    bool hiddenBranch(Category c) {
+      if (c.hidden) return true;
+      var p = c.parentId;
+      final seen = <String>{};
+      while (p != null && seen.add(p)) {
+        final parent = byId[p];
+        if (parent == null) break;
+        if (parent.hidden) return true;
+        p = parent.parentId;
+      }
+      return false;
+    }
+
+    final rows = await _conn.execute(
+      Sql.named('SELECT category_id::text, use_count, last_used_at '
+          'FROM category_usage '
+          'WHERE user_id = @u::uuid AND stream_id = @s::uuid'),
+      parameters: {'u': userId, 's': streamId},
+    );
+    final usage = <String, ({int count, DateTime lastUsed})>{
+      for (final r in rows)
+        r[0] as String: (
+          count: r[1] as int,
+          lastUsed: (r[2] as DateTime).toUtc(),
+        )
+    };
+
+    final pick = [
+      for (final c in all)
+        if (!isSyncName(c.name) && !hiddenBranch(c) && !hasChild.contains(c.id))
+          c
+    ];
+    int cmp(Category a, Category b) {
+      final ua = usage[a.id];
+      final ub = usage[b.id];
+      final ca = ua?.count ?? 0;
+      final cb = ub?.count ?? 0;
+      if (ca != cb) return cb.compareTo(ca);
+      if (ca > 0) {
+        final ta = ua?.lastUsed;
+        final tb = ub?.lastUsed;
+        if (ta != null && tb != null) {
+          final t = tb.compareTo(ta);
+          if (t != 0) return t;
+        }
+      }
+      final n = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      if (n != 0) return n;
+      return a.id.compareTo(b.id);
+    }
+
+    pick.sort(cmp);
+    return [
+      for (final c in pick)
+        {
+          ...c.toJson(),
+          'useCount': usage[c.id]?.count ?? 0,
+          'lastUsedAt': usage[c.id]?.lastUsed.toIso8601String(),
+        }
+    ];
+  }
 }
 
 /// The client's lane palette (stack_lanes.dart laneColors; SQL

@@ -141,6 +141,7 @@ const policies = <Policy>[
       min: _e, event: 'category.deleted'),
   Policy('DELETE', 'streams/:a/categories/:c/events', Scope.stream,
       min: _e, event: 'category.events_deleted'),
+  Policy('GET', 'streams/:a/category-usage', Scope.stream),
   Policy('GET', 'streams/:a/category-favorites', Scope.stream),
   Policy('PATCH', 'streams/:a/category-favorites', Scope.stream,
       event: 'category.favorite_updated'),
