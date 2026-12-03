@@ -5,6 +5,7 @@ import '../features/planning/goal_models.dart';
 import '../features/timeline/perf_hud.dart';
 import '../features/timeline/saved_view.dart';
 import 'models.dart';
+import 'category_tree.dart';
 import '../features/loans/loan_models.dart';
 
 /// `GET /api/streams`: accessible streams in my saved home-list order.
@@ -545,6 +546,17 @@ class CategoryRepository {
       for (final j in (raw as List?) ?? const [])
         (j is Map ? (j['categoryId'] ?? '') : j).toString(),
     ].where((id) => id.isNotEmpty).toList();
+  }
+
+  /// Categories of [streamId] ordered by this user's assignment usage
+  /// (most used first; unused alphabetically). Leaves only; no Sync.
+  Future<List<CategoryUsageEntry>> listUsage(String streamId) async {
+    final data = await _api.get('/api/streams/$streamId/category-usage');
+    final raw = data is Map ? data['categories'] : data;
+    return [
+      for (final j in (raw as List?) ?? const [])
+        CategoryUsageEntry.fromJson(Map<String, dynamic>.from(j as Map)),
+    ];
   }
 }
 

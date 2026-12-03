@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api_client.dart';
 import '../data/models.dart';
+import '../data/category_tree.dart';
 import '../data/last_category.dart';
 import '../features/planning/goal_models.dart';
 import '../data/repositories.dart';
@@ -211,6 +212,12 @@ final categoryFavoritesProvider =
       List<String>,
       String
     >(CategoryFavoritesNotifier.new);
+
+/// This user's category assignment order for [streamId] (most used first).
+final categoryUsageProvider =
+    FutureProvider.family<List<CategoryUsageEntry>, String>((ref, streamId) {
+      return ref.watch(categoryRepositoryProvider).listUsage(streamId);
+    });
 
 class CategoryFavoritesNotifier
     extends FamilyAsyncNotifier<List<String>, String> {

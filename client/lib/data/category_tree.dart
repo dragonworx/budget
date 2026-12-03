@@ -219,3 +219,64 @@ List<Category> pickerChildCategories(
   String parentId, {
   Map<String, DateTime>? lastUsed,
 }) => pickerSiblings(all, parentId, lastUsed: lastUsed);
+
+/// How often a category has been assigned by the current user.
+class CategoryUse {
+  const CategoryUse({this.count = 0, this.lastUsedAt});
+  final int count;
+  final DateTime? lastUsedAt;
+}
+
+/// A visible leaf plus its usage, as returned by the category-usage API.
+class CategoryUsageEntry {
+  const CategoryUsageEntry({
+    required this.category,
+    this.useCount = 0,
+    this.lastUsedAt,
+  });
+
+  final Category category;
+  final int useCount;
+  final DateTime? lastUsedAt;
+
+  factory CategoryUsageEntry.fromJson(Map<String, dynamic> j) =>
+      CategoryUsageEntry(
+        category: Category.fromJson(j),
+        useCount: (j['useCount'] as num?)?.toInt() ?? 0,
+        lastUsedAt: j['lastUsedAt'] == null
+            ? null
+            : DateTime.tryParse(j['lastUsedAt'] as String)?.toUtc(),
+      );
+}
+
+/// Flattened assignable categories: most used first, unused alphabetically.
+List<Category> categoriesByUsage(
+  Iterable<Category> all, {
+  Map<String, CategoryUse> usage = const {},
+}) {
+  final leaves = visibleLeaves(all);
+  int cmp(Category a, Category b) {
+    final ua = usage[a.id];
+    final ub = usage[b.id];
+    final ca = ua?.count ?? 0;
+    final cb = ub?.count ?? 0;
+    if (ca != cb) return cb.compareTo(ca);
+    if (ca > 0) {
+      final ta = ua?.lastUsedAt;
+      final tb = ub?.lastUsedAt;
+      if (ta != null && tb != null) {
+        final t = tb.compareTo(ta);
+        if (t != 0) return t;
+      } else if (ta != null) {
+        return -1;
+      } else if (tb != null) {
+        return 1;
+      }
+    }
+    final n = compareCategoryNames(a.name, b.name);
+    if (n != 0) return n;
+    return a.id.compareTo(b.id);
+  }
+
+  return [...leaves]..sort(cmp);
+}

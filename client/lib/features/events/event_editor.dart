@@ -32,6 +32,8 @@ import '../../widgets/ui.dart';
 import '../timeline/occurrence_dates.dart';
 import '../timeline/occurrence_info.dart';
 import '../categories/categories_manager.dart';
+import '../categories/category_usage_pills.dart';
+import '../../data/category_tree.dart';
 import '../loans/loan_form.dart';
 import '../loans/loan_models.dart';
 import '../loans/loan_summary_panel.dart';
@@ -458,6 +460,9 @@ class _EventEditorState extends ConsumerState<EventEditor> {
       if (created != null) _categoryId = created;
       _categoryError = null;
     });
+    if (created != null) {
+      ref.invalidate(categoryUsageProvider(widget.streamId));
+    }
   }
 
   final _scope = FocusScopeNode(debugLabel: 'EventEditor');
@@ -1217,6 +1222,30 @@ class _EventEditorState extends ConsumerState<EventEditor> {
   /// The type buttons (spec 015 + type colours): the same five, in the
   /// same style, in a new and a saved event; ones that can't be chosen
   /// here are shown but not tappable (their tooltip says why).
+  Widget _categoryPills() {
+    final async = ref.watch(categoryUsageProvider(widget.streamId));
+    final cats =
+        ref.watch(categoriesProvider(widget.streamId)).valueOrNull ??
+        const <Category>[];
+    final entries = async.valueOrNull;
+    final list = entries != null
+        ? [for (final e in entries) e.category]
+        : categoriesByUsage(cats);
+    if (list.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: CategoryUsagePills(
+        categories: list,
+        selectedId: _category?.id,
+        enabled: !_readOnly,
+        onSelected: (c) => setState(() {
+          _categoryId = c.id;
+          _categoryError = null;
+        }),
+      ),
+    );
+  }
+
   Widget _kindButtons(bool loanAllowed) {
     final locked = _isLoan || _isSync;
     String? why(_Kind k) {
@@ -1378,6 +1407,7 @@ class _EventEditorState extends ConsumerState<EventEditor> {
           ],
           if (!_syncMode) ...[
             const SizedBox(height: 14),
+            _categoryPills(),
             CategoryPicker(
               streamId: widget.streamId,
               selectedId: _category?.id,
@@ -2338,6 +2368,7 @@ class _EventEditorState extends ConsumerState<EventEditor> {
       if (saved.categoryId != null && !saved.isSync) {
         rememberLastCategory(ref, widget.streamId, saved.categoryId);
       }
+      ref.invalidate(categoryUsageProvider(widget.streamId));
       if (fromServer != null) _resolvedNote(fromServer!);
       if (mounted) {
         _finish(

@@ -2,6 +2,7 @@
 // distinct event name (as migration 024 makes them), plus any created.
 import 'package:budget_client/data/api_client.dart';
 import 'package:budget_client/data/models.dart';
+import 'package:budget_client/data/category_tree.dart';
 import 'package:budget_client/data/repositories.dart';
 import 'package:budget_client/features/timeline/stack_lanes.dart';
 
@@ -20,6 +21,9 @@ class FakeCategoryRepository extends CategoryRepository {
 
   /// Created (or seeded) categories, per stream.
   final extra = <String, List<Category>>{};
+
+  /// Optional per-stream usage, used by [listUsage]. Empty: unused A–Z.
+  final usage = <String, Map<String, CategoryUse>>{};
 
   /// Edits by id (name / colour / hidden).
   final edits = <String, Category>{};
@@ -193,6 +197,20 @@ class FakeCategoryRepository extends CategoryRepository {
   Future<List<String>> removeFavorite(String streamId, String id) async {
     (favorites[streamId] ??= []).remove(id);
     return List.of(favorites[streamId] ?? const []);
+  }
+
+  @override
+  Future<List<CategoryUsageEntry>> listUsage(String streamId) async {
+    final all = await list(streamId);
+    final u = usage[streamId] ?? const <String, CategoryUse>{};
+    return [
+      for (final c in categoriesByUsage(all, usage: u))
+        CategoryUsageEntry(
+          category: c,
+          useCount: u[c.id]?.count ?? 0,
+          lastUsedAt: u[c.id]?.lastUsedAt,
+        ),
+    ];
   }
 
   @override
