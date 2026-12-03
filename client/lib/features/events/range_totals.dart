@@ -82,6 +82,15 @@ RangeMoneyTotals rangeMoneyTotals(
   return RangeMoneyTotals(inCents: inCents, outCents: outCents);
 }
 
+/// Labels and amounts in the list totals footer are 1.5× [labelSmall].
+const double rangeTotalsFontScale = 1.5;
+
+/// [labelSmall] scaled by [rangeTotalsFontScale].
+TextStyle rangeTotalsTextStyle(TextStyle? labelSmall) {
+  final base = labelSmall ?? const TextStyle(fontSize: 11);
+  return base.copyWith(fontSize: (base.fontSize ?? 11) * rangeTotalsFontScale);
+}
+
 /// Compact In / Out / Net bar for the transactions list. Always fits at
 /// 320px (labels and figures scale down if needed).
 class EventsRangeTotals extends StatelessWidget {
@@ -91,7 +100,7 @@ class EventsRangeTotals extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.labelSmall;
+    final style = rangeTotalsTextStyle(Theme.of(context).textTheme.labelSmall);
     final netColor = totals.netCents == 0
         ? AppTheme.textMuted
         : totals.netCents > 0

@@ -244,6 +244,13 @@ void main() {
     });
   });
 
+  test('rangeTotalsTextStyle is 1.5× labelSmall for labels and amounts', () {
+    const small = TextStyle(fontSize: 11, height: 1.4);
+    final style = rangeTotalsTextStyle(small);
+    expect(style.fontSize, 11 * rangeTotalsFontScale);
+    expect(rangeTotalsFontScale, 1.5);
+  });
+
   testWidgets('the list shows In, Out and Net for the selected range', (
     tester,
   ) async {
@@ -301,6 +308,17 @@ void main() {
         find.descendant(of: bar, matching: find.text('Net')),
         findsOneWidget,
       );
+      final expectedSize =
+          (Theme.of(tester.element(bar)).textTheme.labelSmall!.fontSize ?? 11) *
+          rangeTotalsFontScale;
+      final amount = tester.widget<Text>(
+        find.byKey(const ValueKey('events-range-totals-in')),
+      );
+      expect(amount.style?.fontSize, expectedSize);
+      final label = tester.widget<Text>(
+        find.descendant(of: bar, matching: find.text('In')),
+      );
+      expect(label.style?.fontSize, expectedSize);
     });
   });
 

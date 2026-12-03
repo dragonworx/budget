@@ -1308,7 +1308,7 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
           key: _listKey,
           child: ListView.builder(
             controller: _listScroll,
-            padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
+            padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
             itemCount: shown.length,
             itemBuilder: (context, i) => row(i, shown[i]),
           ),
@@ -1321,7 +1321,7 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
         child: ReorderableListView.builder(
           scrollController: _listScroll,
           buildDefaultDragHandles: false,
-          padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
+          padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
           itemCount: shown.length,
           onReorderItem: (oldIndex, newIndex) async {
             final ids = shown.map((s) => s.id).toList();
