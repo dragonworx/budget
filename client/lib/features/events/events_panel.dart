@@ -34,6 +34,7 @@ import 'editor_outcome.dart';
 import 'event_editor.dart';
 import 'event_type_buttons.dart';
 import 'event_types.dart';
+import 'range_totals.dart';
 import 'sync_format.dart';
 import '../../widgets/app_menu_anchor.dart';
 
@@ -379,7 +380,9 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
 
   /// Editor shown in place of the list (one panel, back to return).
   _Editing? _editing;
-  var _listScroll = ScrollController();
+  final _listScroll = ScrollController();
+  double? _restoreListOffset;
+  List<String> _shownIds = const [];
 
   /// List order when the editor opened, so undoing a delete restores the
   /// series at the same position.
@@ -461,17 +464,14 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
     // New: still inside the tap, so phones raise the keyboard for Name.
     if (t == null && !primed) primeSoftKeyboard(decimal: true);
     // Keep the list's scroll position for when the editor returns.
-    final offset = _listScroll.hasClients ? _listScroll.offset : 0.0;
-    final old = _listScroll;
+    _restoreListOffset = _listScroll.hasClients ? _listScroll.offset : null;
     _orderAtOpen = _ordered(
       ref.read(eventsProvider(widget.stream.id)).valueOrNull ?? const [],
       watch: false,
     ).map((x) => x.id).toList();
     setState(() {
       _editing = _Editing(t);
-      _listScroll = ScrollController(initialScrollOffset: offset);
     });
-    Future.delayed(const Duration(seconds: 1), old.dispose);
   }
 
   /// Deletes [t] straight from the list (swipe or row menu); the snackbar's
@@ -588,22 +588,14 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
       _highlightId = outcome?.action == EditorAction.deleted ? null : edited;
     });
     if (_highlightId != null) {
-      // Bring the row into view once the list is back, then fade the mark.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final ctx = _highlightKey.currentContext;
-        if (ctx != null && ctx.mounted) {
-          Scrollable.ensureVisible(
-            ctx,
-            alignment: 0.3,
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeOutCubic,
-          );
-        }
-      });
+      _scheduleScrollToHighlight(restoreOffset: _restoreListOffset);
       _highlightTimer = Timer(const Duration(milliseconds: 2200), () {
         if (mounted) setState(() => _highlightId = null);
       });
+    } else if (_restoreListOffset != null) {
+      _scheduleScrollToHighlight(restoreOffset: _restoreListOffset);
     }
+    _restoreListOffset = null;
     widget.onChanged();
     reportEditorOutcome(
       context,
@@ -613,6 +605,43 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
       onChanged: widget.onChanged,
       orderBefore: _orderAtOpen,
     );
+  }
+
+  /// Restore the list offset if the editor just closed, then bring a
+  /// newly added or edited row fully into view (above the totals bar).
+  /// A second frame covers the case where the row was not yet built or
+  /// the scroll extent had not grown to include it.
+  void _scheduleScrollToHighlight({double? restoreOffset}) {
+    void frame() {
+      if (!mounted) return;
+      if (_listScroll.hasClients && restoreOffset != null) {
+        final pos = _listScroll.position;
+        pos.jumpTo(
+          restoreOffset.clamp(pos.minScrollExtent, pos.maxScrollExtent),
+        );
+      }
+      final ctx = _highlightKey.currentContext;
+      if (ctx != null && ctx.mounted) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.85,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+        );
+        return;
+      }
+      if (_highlightId != null &&
+          _listScroll.hasClients &&
+          _shown.isNotEmpty &&
+          _shown.last.id == _highlightId) {
+        _listScroll.jumpTo(_listScroll.position.maxScrollExtent);
+      }
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      frame();
+      WidgetsBinding.instance.addPostFrameCallback((_) => frame());
+    });
   }
 
   @override
@@ -648,6 +677,33 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
   List<BudgetEvent> _shown = const [];
 
   bool _isIncluded(BudgetEvent t) => _included[t.id] ?? t.enabled;
+
+  /// When a new row appears while the list is open (for example after
+  /// saving from the timeline editor), highlight it and scroll it into
+  /// view. The first load is ignored so opening the list does not jump.
+  void _rememberShown(List<BudgetEvent> shown) {
+    final ids = [for (final t in shown) t.id];
+    final previous = _shownIds;
+    _shownIds = ids;
+    if (previous.isEmpty || _editing != null) return;
+    final added = [
+      for (final id in ids)
+        if (!previous.contains(id)) id,
+    ];
+    if (added.isEmpty) return;
+    final id = added.last;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _editing != null) return;
+      if (_highlightId == null) {
+        setState(() => _highlightId = id);
+        _highlightTimer?.cancel();
+        _highlightTimer = Timer(const Duration(milliseconds: 2200), () {
+          if (mounted) setState(() => _highlightId = null);
+        });
+      }
+      _scheduleScrollToHighlight();
+    });
+  }
 
   int? _paintPointer;
 
@@ -1012,6 +1068,15 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
                       ),
                     ),
             ),
+            if (async.valueOrNull case final items?)
+              if (items.isNotEmpty)
+                widget.rangeListenable == null
+                    ? EventsRangeTotals(totals: _rangeTotals(items))
+                    : ValueListenableBuilder<DateRange>(
+                        valueListenable: widget.rangeListenable!,
+                        builder: (context, _, _) =>
+                            EventsRangeTotals(totals: _rangeTotals(items)),
+                      ),
             // Below the list (not beside the filters) so hiding the first
             // event never shifts the rows under the pointer mid-drag.
             if (_syncOrderHint(async.valueOrNull) case final hint?) ...[
@@ -1031,6 +1096,26 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
           ],
         ),
       ),
+    );
+  }
+
+  /// Credits / debits / net for the filtered, ranged transactions.
+  RangeMoneyTotals _rangeTotals(List<BudgetEvent> items) {
+    final cat = _activeCategory();
+    final range = _range;
+    final shown = filterEvents(
+      items,
+      _types,
+      category: cat?.id,
+      rangeStart: range.start,
+      rangeEnd: range.end,
+    );
+    return rangeMoneyTotals(
+      shown,
+      rangeStart: range.start,
+      rangeEnd: range.end,
+      skipsFor: widget.skipsFor,
+      included: _isIncluded,
     );
   }
 
@@ -1168,6 +1253,7 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
       );
     }
     _shown = shown;
+    _rememberShown(shown);
     // Range / count announcement is applied on the list below.
     _rowKeys.removeWhere((id, _) => !shown.any((t) => t.id == id));
     // Each row's colour bar wears its graph line's colour (an excluded
@@ -1222,7 +1308,7 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
           key: _listKey,
           child: ListView.builder(
             controller: _listScroll,
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
             itemCount: shown.length,
             itemBuilder: (context, i) => row(i, shown[i]),
           ),
@@ -1235,7 +1321,7 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
         child: ReorderableListView.builder(
           scrollController: _listScroll,
           buildDefaultDragHandles: false,
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
           itemCount: shown.length,
           onReorderItem: (oldIndex, newIndex) async {
             final ids = shown.map((s) => s.id).toList();
