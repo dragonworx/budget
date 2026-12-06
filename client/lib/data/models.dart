@@ -259,13 +259,16 @@ class BudgetStream {
     ..._exprJson,
   };
 
+  /// Settings fields only. [eventOrder] is owned by transaction
+  /// create/delete/reorder and is not sent, so a stale copy cannot
+  /// clobber the server's order. [version] still goes with the patch
+  /// so a real settings change on another device conflicts.
   Map<String, dynamic> toPatchJson() => {
     'name': name,
     'seedBalance': moneyToJson(seedBalance),
     'seedDate': formatDate(seedDate),
     'lossThreshold': moneyToJson(lossThreshold),
     'currencyScale': currencyScale,
-    'eventOrder': eventOrder,
     if (version != null) 'version': version,
     if (color != null) 'color': color,
     ..._exprJson,
