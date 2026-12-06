@@ -117,6 +117,8 @@ class EventTypeButtons<T> extends StatelessWidget {
       shape: shape,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        // Tapping a type must not move focus off Amount (or any field).
+        canRequestFocus: false,
         onTap: interactive ? () => tap(b.value) : null,
         mouseCursor: interactive
             ? SystemMouseCursors.click

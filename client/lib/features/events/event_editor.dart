@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../boot/kb_hotspot.dart';
 import '../../boot/page_stub.dart'
     if (dart.library.js_interop) '../../boot/page_web.dart';
 
@@ -377,6 +378,7 @@ class _EventEditorState extends ConsumerState<EventEditor> {
     if (_syncMode) _scheduleSyncPreview(immediate: true);
     // Take focus even when swapped in place of another widget, so Esc and
     // Ctrl+Enter reach this editor's shortcuts.
+    FocusManager.instance.addListener(_onEditorFocusChange);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (!_readOnly && widget.existing == null) {
@@ -479,6 +481,49 @@ class _EventEditorState extends ConsumerState<EventEditor> {
   /// the type, the category and the schedule.
   final _amountFocus = FocusNode(debugLabel: 'editor-amount');
 
+  /// Last text field the user was in. Survives the blur that a type
+  /// pill tap causes, so we can restore Amount without stealing focus
+  /// from Label (or another editor field).
+  _EditorTextFocus _lastTextFocus = _EditorTextFocus.amount;
+
+  bool get _shouldRestoreAmountFocus =>
+      _lastTextFocus != _EditorTextFocus.other;
+
+  void _onEditorFocusChange() {
+    final primary = FocusManager.instance.primaryFocus;
+    final _EditorTextFocus? next;
+    if (_amountFocus.hasFocus || _principalFocus.hasFocus) {
+      next = _EditorTextFocus.amount;
+    } else if (_isOtherEditorTextField(primary)) {
+      next = _EditorTextFocus.other;
+    } else {
+      // Focus went to a button, the scope, or nowhere: keep the last
+      // text field so a type-pill blur does not look like "idle".
+      return;
+    }
+    if (next == _lastTextFocus) return;
+    final focus = next;
+    if (!mounted) {
+      _lastTextFocus = focus;
+      return;
+    }
+    setState(() => _lastTextFocus = focus);
+  }
+
+  bool _isOtherEditorTextField(FocusNode? node) {
+    if (node == null || node == _amountFocus || node == _principalFocus) {
+      return false;
+    }
+    if (node == _scope || node == _shortcutFocus) return false;
+    if (!node.ancestors.contains(_scope)) return false;
+    final ctx = node.context;
+    if (ctx == null) return false;
+    // FocusNode.context is the Focus widget EditableText wraps around
+    // the input, not the EditableText itself.
+    return ctx.widget is EditableText ||
+        ctx.findAncestorStateOfType<EditableTextState>() != null;
+  }
+
   /// Lets a tap on Amount (or the loan principal / sync balance)
   /// unstick a blocked iOS primer handoff; see [onSoftKeyboardFieldPointer].
   Widget _keyboardField(Widget field) {
@@ -489,9 +534,33 @@ class _EventEditorState extends ConsumerState<EventEditor> {
     );
   }
 
+  FocusNode get _primaryNumericFocus =>
+      _loanMode && !_syncMode ? _principalFocus : _amountFocus;
+
+  Timer? _restoreAmountTimer;
+
+  void _restoreAmountAfterKindTap() {
+    _focusAmount();
+    // A type change can shift the layout (Sync → Loan puts Label
+    // where the tap was). A compatibility click then focuses Label
+    // and would cancel a "still idle?" check. Keep restoring for a
+    // short window so the primary numeric field wins.
+    void again() {
+      if (mounted) _focusAmount();
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      again();
+      WidgetsBinding.instance.addPostFrameCallback((_) => again());
+    });
+    _restoreAmountTimer?.cancel();
+    _restoreAmountTimer = Timer(const Duration(milliseconds: 350), again);
+  }
+
   void _focusAmount() {
     if (_readOnly) return;
-    (_loanMode && !_syncMode ? _principalFocus : _amountFocus).requestFocus();
+    final node = _primaryNumericFocus;
+    node.requestFocus();
     setSoftKeyboardTextHandler((text) {
       if (!mounted) return;
       if (_amount.text == text) return;
@@ -500,7 +569,10 @@ class _EventEditorState extends ConsumerState<EventEditor> {
         selection: TextSelection.collapsed(offset: text.length),
       );
     });
-    handoffSoftKeyboard();
+    // The loan principal is only in the tree after the kind-switch
+    // rebuild. Starting the primer handoff before that lets it land
+    // on Label, which sits above "Amount borrowed".
+    if (node.context != null) handoffSoftKeyboard();
   }
 
   /// Everything the form would save, to detect unsaved edits.
@@ -558,6 +630,8 @@ class _EventEditorState extends ConsumerState<EventEditor> {
 
   @override
   void dispose() {
+    _restoreAmountTimer?.cancel();
+    FocusManager.instance.removeListener(_onEditorFocusChange);
     setSoftKeyboardTextHandler(null);
     // Drop a leftover primer / focus patch so the next New event can
     // take Amount again (FAB / date-bubble closes have no list to
@@ -1270,7 +1344,7 @@ class _EventEditorState extends ConsumerState<EventEditor> {
           enabled: why(k) == null,
           note: why(k),
         );
-    return EventTypeButtons<_Kind>(
+    Widget row = EventTypeButtons<_Kind>(
       key: const ValueKey('editor-kind'),
       buttons: [
         for (final (k, t) in const [
@@ -1290,10 +1364,31 @@ class _EventEditorState extends ConsumerState<EventEditor> {
       selected: {_kind},
       onTap: _readOnly || locked ? null : _selectKind,
     );
+    if (_readOnly || locked) return row;
+    row = Listener(
+      behavior: HitTestBehavior.deferToChild,
+      onPointerDown: (_) {
+        if (_shouldRestoreAmountFocus) primeSoftKeyboard(decimal: true);
+      },
+      child: row,
+    );
+    if (_shouldRestoreAmountFocus) {
+      row = KbHotspot(id: 'editor-kind', kind: 'decimal', child: row);
+    }
+    return row;
   }
 
   void _selectKind(_Kind k) {
-    if (k == _kind) return;
+    final restore = _shouldRestoreAmountFocus;
+    // Must stay synchronous: iOS only raises the keyboard for a
+    // focus() inside the same user gesture that hid it (the pill tap).
+    // Also restore when the already-selected type is tapped — that
+    // tap still blurs the field and hides the keyboard on iOS.
+    if (restore) primeSoftKeyboard(decimal: true);
+    if (k == _kind) {
+      if (restore) _restoreAmountAfterKindTap();
+      return;
+    }
     setState(() {
       final wasSync = _syncMode;
       _loanMode = k == _Kind.loan;
@@ -1335,6 +1430,7 @@ class _EventEditorState extends ConsumerState<EventEditor> {
       }
       _transferError = null;
     });
+    if (restore) _restoreAmountAfterKindTap();
   }
 
   Widget _detailsSection(ThemeData theme) {
@@ -2394,6 +2490,9 @@ class _EventEditorState extends ConsumerState<EventEditor> {
 }
 
 enum _Kind { credit, debit, transfer, loan, sync }
+
+/// Which editor text field last held focus (see [_lastTextFocus]).
+enum _EditorTextFocus { amount, other }
 
 class _ViewOnlyNote extends StatelessWidget {
   const _ViewOnlyNote();

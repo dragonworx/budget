@@ -542,7 +542,7 @@ void handoffSoftKeyboard() {
     if (_handoffTries >= 16) {
       // If no Flutter field could take focus, drop the patch so a
       // later tap on Amount is not blocked forever (DEV-12).
-      if (!_tryHandoff()) _abandonHandoff();
+      if (!_tryHandoff(lastResort: true)) _abandonHandoff();
       t.cancel();
       _handoffRafPending = false;
     }
@@ -584,33 +584,60 @@ web.Element? _findFlutterField() {
   return candidates.isEmpty ? null : candidates.first;
 }
 
-/// Usable handoff targets, topmost first. Amount sits above Label, and
-/// a "newest in the DOM" pick was handing the decimal primer to Label
-/// so typed amounts appeared in the wrong field (DEV-12).
-List<web.Element> _handoffCandidates() {
+/// Usable handoff targets. Prefer the field Flutter is already
+/// editing (its text-editing host), then the primer's inputMode,
+/// then the topmost match.
+///
+/// Amount sits above Label on a new event; a Loan puts Label above
+/// "Amount borrowed". A "topmost only" or "newest in the DOM" pick
+/// was handing the decimal primer to Label (DEV-12).
+List<web.Element> _handoffCandidates({bool requireMode = false}) {
   final want = _keyboardPrimer?.inputMode ?? '';
   final usable = [
     for (final el in _flutterFields())
-      if (_isCandidateHandoffTarget(el)) el,
+      if (_isCandidateHandoffTarget(el, requireMode: requireMode)) el,
   ];
   int top(web.Element el) =>
       (el as web.HTMLElement).getBoundingClientRect().top.round();
   usable.sort((a, b) {
-    final dy = top(a) - top(b);
-    if (dy != 0) return dy;
-    if (want.isEmpty) return 0;
-    final am = (a as web.HTMLElement).inputMode == want;
-    final bm = (b as web.HTMLElement).inputMode == want;
-    if (am == bm) return 0;
-    return am ? -1 : 1;
+    final ae = _isLiveEditingField(a);
+    final be = _isLiveEditingField(b);
+    if (ae != be) return ae ? -1 : 1;
+    if (want.isNotEmpty) {
+      final am = (a as web.HTMLElement).inputMode == want;
+      final bm = (b as web.HTMLElement).inputMode == want;
+      if (am != bm) return am ? -1 : 1;
+    }
+    return top(a) - top(b);
   });
   return usable;
 }
 
-bool _isCandidateHandoffTarget(web.Element el) {
+/// True when [el] is the input Flutter is currently editing.
+bool _isLiveEditingField(web.Element el) {
+  final cls = el.getAttribute('class') ?? '';
+  if (cls.contains('flt-text-editing')) return true;
+  var p = el.parentElement;
+  while (p != null) {
+    if (p.nodeName == 'FLT-TEXT-EDITING-HOST') return true;
+    p = p.parentElement;
+  }
+  return false;
+}
+
+bool _isCandidateHandoffTarget(
+  web.Element el, {
+  bool requireMode = false,
+}) {
   if (!el.isConnected) return false;
   if (el.getAttribute('disabled') != null) return false;
   if (el.getAttribute('data-kb-stale') == '1') return false;
+  if (requireMode) {
+    final want = _keyboardPrimer?.inputMode ?? '';
+    if (want.isNotEmpty && (el as web.HTMLElement).inputMode != want) {
+      return false;
+    }
+  }
   final st = web.window.getComputedStyle(el as web.HTMLElement);
   if (st.display == 'none' || st.visibility == 'hidden') return false;
   return true;
@@ -629,12 +656,13 @@ bool _prepareHandoffTarget(web.Element el) {
   if (he.offsetWidth < 16) he.style.minWidth = '16px';
   if (he.offsetHeight < 16) he.style.minHeight = '16px';
   if (st.opacity == '0') he.style.opacity = '0.02';
-  final mode = _keyboardPrimer?.inputMode ?? '';
-  if (mode.isNotEmpty) _applyInputMode(he, mode);
+  // Do not stamp the primer's inputMode on every candidate: a failed
+  // try on Label would leave it looking decimal, and a later Loan
+  // handoff would pick Label over "Amount borrowed".
   return he.offsetWidth >= 16 && he.offsetHeight >= 16;
 }
 
-bool _tryHandoff() {
+bool _tryHandoff({bool lastResort = false}) {
   if (_handoffDone || _keyboardPrimer == null) return true;
   final active = web.document.activeElement;
   if (active != null &&
@@ -651,7 +679,7 @@ bool _tryHandoff() {
   final typed = _keyboardPrimer?.value ?? '';
   if (typed.isNotEmpty) _onProxyTyped(typed);
   final mode = _keyboardPrimer?.inputMode ?? '';
-  for (final next in _handoffCandidates()) {
+  for (final next in _handoffCandidates(requireMode: !lastResort)) {
     if (!_prepareHandoffTarget(next)) continue;
     // Allow this field through the focus patch and move focus directly.
     web.document.documentElement?.setAttribute('data-kb-block', 'handoff');
