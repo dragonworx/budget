@@ -396,6 +396,7 @@ class EventsNotifier extends FamilyAsyncNotifier<List<BudgetEvent>, String> {
     state = AsyncData([...current, created]);
     _touchPeer(created.transfer);
     _categoriesMayChange(created.transfer);
+    _invalidateBalances();
     return created;
   }
 
@@ -415,6 +416,7 @@ class EventsNotifier extends FamilyAsyncNotifier<List<BudgetEvent>, String> {
     _touchPeer(before?.transfer);
     _touchPeer(updated.transfer);
     _categoriesMayChange(updated.transfer);
+    _invalidateBalances();
     return updated;
   }
 
@@ -451,8 +453,19 @@ class EventsNotifier extends FamilyAsyncNotifier<List<BudgetEvent>, String> {
       for (final t in done.values) {
         _touchPeer(t.transfer);
       }
+      _invalidateBalances();
     }
     return (failed: failed, error: error);
+  }
+
+  /// Any transaction write can change the balance series, including the
+  /// kept-alive windows that are not the one on screen (today's balance on
+  /// Home is its own one-day query). Invalidate the whole family, not one
+  /// window, and not via streams.version — event_order no longer bumps that.
+  void _invalidateBalances() {
+    ref.invalidate(balanceProvider);
+    ref.invalidate(todayBalanceProvider);
+    ref.invalidate(insightsProvider);
   }
 
   /// A transfer changed: the other stream's list and every balance
@@ -472,6 +485,7 @@ class EventsNotifier extends FamilyAsyncNotifier<List<BudgetEvent>, String> {
     state = AsyncData(current.where((s) => s.id != id).toList());
     _touchPeer(gone?.transfer);
     _categoriesMayChange();
+    _invalidateBalances();
   }
 
   /// Moves [event] onto [toStreamId] and drops it from this stream's list.
@@ -482,9 +496,7 @@ class EventsNotifier extends FamilyAsyncNotifier<List<BudgetEvent>, String> {
     final current = state.valueOrNull ?? [];
     state = AsyncData(current.where((s) => s.id != event.id).toList());
     ref.invalidate(eventsProvider(toStreamId));
-    ref.invalidate(balanceProvider);
-    ref.invalidate(todayBalanceProvider);
-    ref.invalidate(insightsProvider);
+    _invalidateBalances();
     _categoriesMayChange();
     return moved;
   }
@@ -501,6 +513,7 @@ class EventsNotifier extends FamilyAsyncNotifier<List<BudgetEvent>, String> {
         .where((s) => s.id == eventId)
         .firstOrNull;
     _touchPeer(t?.transfer);
+    _invalidateBalances();
   }
 
   /// Once-off override of one occurrence (see
@@ -524,6 +537,7 @@ class EventsNotifier extends FamilyAsyncNotifier<List<BudgetEvent>, String> {
           version: version,
         );
     _replace(updated);
+    _invalidateBalances();
     return updated;
   }
 
@@ -536,6 +550,7 @@ class EventsNotifier extends FamilyAsyncNotifier<List<BudgetEvent>, String> {
         .firstOrNull;
     state = AsyncData(fresh);
     _touchPeer(before?.transfer);
+    _invalidateBalances();
   }
 
   /// "From now on" split; reloads the list (a new series appears).
@@ -551,6 +566,7 @@ class EventsNotifier extends FamilyAsyncNotifier<List<BudgetEvent>, String> {
     state = AsyncData(fresh);
     _touchPeer(r.original.transfer);
     _categoriesMayChange();
+    _invalidateBalances();
     return r;
   }
 
@@ -598,6 +614,7 @@ class EventsNotifier extends FamilyAsyncNotifier<List<BudgetEvent>, String> {
     for (final l in links) {
       _touchPeer(l);
     }
+    _invalidateBalances();
   }
 
   void _replace(BudgetEvent updated) {
@@ -621,6 +638,7 @@ class EventsNotifier extends FamilyAsyncNotifier<List<BudgetEvent>, String> {
         if (byId.containsKey(id)) byId.remove(id)!,
       ...byId.values,
     ]);
+    _invalidateBalances();
   }
 }
 

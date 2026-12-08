@@ -1179,9 +1179,12 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
 
   void _invalidateBalance() {
     _dataEditToken++;
-    ref.invalidate(balanceProvider(_query));
-    ref.invalidate(todayBalanceProvider(widget.streamId));
-    ref.invalidate(insightsProvider(widget.streamId));
+    // Every kept-alive window, not only the one on screen: today's balance
+    // on Home is a separate one-day query, and the chart may still be
+    // showing a previous window from [_seriesCache].
+    ref.invalidate(balanceProvider);
+    ref.invalidate(todayBalanceProvider);
+    ref.invalidate(insightsProvider);
   }
 
   final _chartAreaKey = GlobalKey();
