@@ -129,4 +129,92 @@ void main() {
     expect(page.primeSoftKeyboardCalls, greaterThan(primed));
     expect(events.created, isEmpty);
   });
+
+  testWidgets('refocus waits for the keyboard handoff to settle, then wins '
+      'over a Label focus (Sync → Loan)', (tester) async {
+    await pumpEditor(tester, width: 420);
+    expect(_field(tester, 'editor-amount').focusNode.hasFocus, isTrue);
+
+    await _tapKind(tester, 'sync');
+    expect(_field(tester, 'editor-sync-balance').focusNode.hasFocus, isTrue);
+
+    // The type tap primes the proxy; its handoff has not settled yet.
+    page.softKeyboardHandoffPendingForTest = true;
+    await _tapKind(tester, 'loan');
+    await tester.pump();
+    final principal = _field(tester, 'loan-principal').focusNode;
+
+    // A compatibility click focuses Label before the handoff settles.
+    final label = _field(tester, 'editor-label').focusNode;
+    label.requestFocus();
+    await tester.pump();
+    await tester.pump();
+    expect(label.hasFocus, isTrue);
+    expect(
+      principal.hasFocus,
+      isFalse,
+      reason: 'refocus must wait until the keyboard handoff settles',
+    );
+
+    // Still waiting: the restore has not run yet.
+    page.completeSoftKeyboardHandoffForTest();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(principal.hasFocus, isTrue, reason: 'Amount borrowed after handoff');
+    expect(label.hasFocus, isFalse);
+  });
+
+  testWidgets('no refocus when nothing numeric had focus before the type tap '
+      'and Label had it', (tester) async {
+    await pumpEditor(tester, width: 420);
+    final label = _input('editor-label');
+    await tester.ensureVisible(label);
+    await tester.tap(label);
+    await tester.pump();
+    expect(_field(tester, 'editor-label').focusNode.hasFocus, isTrue);
+    await _tapKind(tester, 'loan');
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+    expect(_field(tester, 'editor-label').focusNode.hasFocus, isTrue);
+    expect(_field(tester, 'loan-principal').focusNode.hasFocus, isFalse);
+  });
+
+  testWidgets('Debit → Sync moves focus to the new Actual balance field, '
+      'and Sync → Debit back to Amount (after the keyboard handoff)', (
+    tester,
+  ) async {
+    await pumpEditor(tester, width: 420);
+    await _tapKind(tester, 'debit');
+    expect(_field(tester, 'editor-amount').focusNode.hasFocus, isTrue);
+
+    // Debit → Sync: Amount is replaced by the Actual balance field.
+    page.softKeyboardHandoffPendingForTest = true;
+    await _tapKind(tester, 'sync');
+    expect(find.byKey(const ValueKey('editor-amount')), findsNothing);
+    final sync = _field(tester, 'editor-sync-balance').focusNode;
+    page.completeSoftKeyboardHandoffForTest();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1300));
+    expect(sync.hasFocus, isTrue, reason: 'Actual balance gets focus');
+    expect(
+      page.softKeyboardTargetedHandoffs.last,
+      contains('Actual balance'),
+      reason: 'DOM handoff targets the Actual balance input',
+    );
+
+    // Sync → Debit: back to the Amount field.
+    page.softKeyboardHandoffPendingForTest = true;
+    await _tapKind(tester, 'debit');
+    expect(find.byKey(const ValueKey('editor-sync-balance')), findsNothing);
+    final amount = _field(tester, 'editor-amount').focusNode;
+    page.completeSoftKeyboardHandoffForTest();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1300));
+    expect(amount.hasFocus, isTrue, reason: 'Amount gets focus back');
+    expect(page.softKeyboardTargetedHandoffs.last, contains('Amount'));
+    expect(events.created, isEmpty);
+  });
 }

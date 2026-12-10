@@ -539,28 +539,150 @@ class _EventEditorState extends ConsumerState<EventEditor> {
 
   Timer? _restoreAmountTimer;
 
-  void _restoreAmountAfterKindTap() {
-    _focusAmount();
-    // A type change can shift the layout (Sync → Loan puts Label
-    // where the tap was). A compatibility click then focuses Label
-    // and would cancel a "still idle?" check. Keep restoring for a
-    // short window so the primary numeric field wins.
-    void again() {
-      if (mounted) _focusAmount();
-    }
+  /// Whether Amount (sync "Actual balance") or the loan "Amount
+  /// borrowed" had focus when the type row was pressed, sampled on
+  /// pointer down before the tap can blur it. Null when the type was
+  /// activated without a pointer (keyboard / semantics).
+  bool? _numericFocusedAtKindPress;
+  int _kindTapSeq = 0;
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      again();
-      WidgetsBinding.instance.addPostFrameCallback((_) => again());
-    });
-    _restoreAmountTimer?.cancel();
-    _restoreAmountTimer = Timer(const Duration(milliseconds: 350), again);
+  void _snapshotNumericFocusForKindTap() {
+    _numericFocusedAtKindPress = _restoreNumericAfterKindTap;
   }
 
+  /// Restore the primary numeric field after a type tap only if it was
+  /// focused before the tap. A pill tap on mobile web blurs the field,
+  /// so a blur that left focus nowhere still counts as "was focused"
+  /// when the last text field was the numeric one. If Label (or any
+  /// other text field) has focus, never steal it.
+  bool get _restoreNumericAfterKindTap {
+    if (_amountFocus.hasFocus || _principalFocus.hasFocus) return true;
+    if (_isOtherEditorTextField(FocusManager.instance.primaryFocus)) {
+      return false;
+    }
+    final pressed = _numericFocusedAtKindPress;
+    if (pressed != null) return pressed;
+    return _lastTextFocus != _EditorTextFocus.other;
+  }
+
+  /// Order after a type tap:
+  /// 1. the keyboard-reshow (primer) logic has already run in the tap;
+  /// 2. wait until the new layout (e.g. Loan's "Amount borrowed") is
+  ///    built, then make that field Flutter's focused field;
+  /// 3. start the primer → field handoff;
+  /// 4. once the handoff has settled, re-focus the numeric field after
+  ///    the frame, so a compatibility click or a handoff that landed on
+  ///    Label (above "Amount borrowed" on a Loan) cannot keep it.
+  void _restoreAmountAfterKindTap(bool restore) {
+    final seq = ++_kindTapSeq;
+    _restoreAmountTimer?.cancel();
+    _refocusFallbackTimer?.cancel();
+    if (!restore) return;
+    _afterKindLayout(() {
+      if (!_kindRestoreStillWanted(seq)) return;
+      // Flutter-side focus first, so the generic handoff prefers the
+      // field Flutter is editing.
+      _focusNumericNode();
+      handoffSoftKeyboard();
+      var settled = false;
+      void afterHandoff() {
+        if (settled) return;
+        settled = true;
+        _refocusFallbackTimer?.cancel();
+        if (!_kindRestoreStillWanted(seq)) return;
+        _afterKindLayout(() => _refocusNumericAndDom(seq));
+        // Late retries: a compatibility click can arrive after the
+        // handoff on some mobile browsers.
+        _restoreAmountTimer = Timer(const Duration(milliseconds: 350), () {
+          _refocusNumericAndDom(seq);
+        });
+      }
+
+      whenSoftKeyboardHandoffSettled(afterHandoff);
+      // Safety net: if the proxy never reports the handoff settled,
+      // still put focus back on the numeric field.
+      _refocusFallbackTimer = Timer(
+        const Duration(milliseconds: 1200),
+        afterHandoff,
+      );
+    });
+  }
+
+  Timer? _refocusFallbackTimer;
+
+  /// Labels of the DOM inputs for the primary numeric field, in priority
+  /// order. A Loan's "Amount borrowed" sits below Label.
+  List<String> get _primaryNumericLabels => _loanMode && !_syncMode
+      ? const ['Amount borrowed']
+      : _syncMode
+      ? const ['Actual balance']
+      : const ['Amount'];
+
+  /// After the keyboard handoff: make sure Flutter's focus is on the
+  /// primary numeric field, then hand the DOM focus to that same field
+  /// (not Label, not the hidden proxy).
+  void _refocusNumericAndDom(int seq) {
+    if (!_kindRestoreStillWanted(seq)) return;
+    _focusNumericNode();
+    final rect = _primaryNumericRect();
+    handoffSoftKeyboardToField(
+      _primaryNumericLabels,
+      left: rect?.left,
+      top: rect?.top,
+      width: rect?.width,
+      height: rect?.height,
+    );
+  }
+
+  /// Screen box of the primary numeric field, so the DOM handoff can find
+  /// the editing input laid over it even when inputs have no aria-label
+  /// (semantics off, as on a normal iPhone).
+  Rect? _primaryNumericRect() {
+    final ctx = _primaryNumericFocus.context;
+    if (ctx == null || !ctx.mounted) return null;
+    final box = ctx.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  void _afterKindLayout(VoidCallback f) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_primaryNumericFocus.context == null) {
+        // The switched-in field is not laid out yet: try next frame.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) f();
+        });
+        WidgetsBinding.instance.scheduleFrame();
+        return;
+      }
+      f();
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
+
+  bool _kindRestoreStillWanted(int seq) {
+    if (!mounted || seq != _kindTapSeq || _readOnly) return false;
+    // Deliberately no "is Label focused?" check here: a compatibility
+    // click after Sync → Loan focuses Label, and that is exactly what
+    // this restore has to undo. Whether to restore was decided from the
+    // focus *before* the tap ([_restoreNumericAfterKindTap]).
+    return true;
+  }
+
+  /// Opening a new event: focus the primary numeric field and start the
+  /// keyboard handoff if that field is in the tree.
   void _focusAmount() {
     if (_readOnly) return;
+    _focusNumericNode();
+    if (_primaryNumericFocus.context != null) handoffSoftKeyboard();
+  }
+
+  void _focusNumericNode() {
+    if (_readOnly) return;
     final node = _primaryNumericFocus;
-    node.requestFocus();
+    if (node.context == null) return;
+    if (!node.hasFocus) node.requestFocus();
     setSoftKeyboardTextHandler((text) {
       if (!mounted) return;
       if (_amount.text == text) return;
@@ -569,10 +691,6 @@ class _EventEditorState extends ConsumerState<EventEditor> {
         selection: TextSelection.collapsed(offset: text.length),
       );
     });
-    // The loan principal is only in the tree after the kind-switch
-    // rebuild. Starting the primer handoff before that lets it land
-    // on Label, which sits above "Amount borrowed".
-    if (node.context != null) handoffSoftKeyboard();
   }
 
   /// Everything the form would save, to detect unsaved edits.
@@ -631,6 +749,7 @@ class _EventEditorState extends ConsumerState<EventEditor> {
   @override
   void dispose() {
     _restoreAmountTimer?.cancel();
+    _refocusFallbackTimer?.cancel();
     FocusManager.instance.removeListener(_onEditorFocusChange);
     setSoftKeyboardTextHandler(null);
     // Drop a leftover primer / focus patch so the next New event can
@@ -1368,6 +1487,9 @@ class _EventEditorState extends ConsumerState<EventEditor> {
     row = Listener(
       behavior: HitTestBehavior.deferToChild,
       onPointerDown: (_) {
+        // Remember, before the pill tap can blur anything, whether the
+        // primary numeric field had focus. Only then is it restored.
+        _snapshotNumericFocusForKindTap();
         if (_shouldRestoreAmountFocus) primeSoftKeyboard(decimal: true);
       },
       child: row,
@@ -1379,14 +1501,15 @@ class _EventEditorState extends ConsumerState<EventEditor> {
   }
 
   void _selectKind(_Kind k) {
-    final restore = _shouldRestoreAmountFocus;
+    final restore = _restoreNumericAfterKindTap;
+    _numericFocusedAtKindPress = null;
     // Must stay synchronous: iOS only raises the keyboard for a
     // focus() inside the same user gesture that hid it (the pill tap).
     // Also restore when the already-selected type is tapped — that
     // tap still blurs the field and hides the keyboard on iOS.
     if (restore) primeSoftKeyboard(decimal: true);
     if (k == _kind) {
-      if (restore) _restoreAmountAfterKindTap();
+      _restoreAmountAfterKindTap(restore);
       return;
     }
     setState(() {
@@ -1430,7 +1553,7 @@ class _EventEditorState extends ConsumerState<EventEditor> {
       }
       _transferError = null;
     });
-    if (restore) _restoreAmountAfterKindTap();
+    _restoreAmountAfterKindTap(restore);
   }
 
   Widget _detailsSection(ThemeData theme) {

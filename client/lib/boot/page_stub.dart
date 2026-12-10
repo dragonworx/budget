@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 /// Non-web (tests): no page to reload.
@@ -59,6 +61,47 @@ void primeSoftKeyboard({bool decimal = false, String? via}) =>
 
 /// Web: moves that input's focus to Flutter's text-editing field.
 void handoffSoftKeyboard() {}
+
+/// Tests: simulate a primed proxy whose handoff has not settled yet.
+bool softKeyboardHandoffPendingForTest = false;
+
+bool get softKeyboardHandoffPending => softKeyboardHandoffPendingForTest;
+
+final _handoffSettledListeners = <void Function()>[];
+
+/// Web: runs [cb] once the primer → Flutter field handoff has settled.
+void whenSoftKeyboardHandoffSettled(void Function() cb) {
+  if (softKeyboardHandoffPendingForTest) {
+    _handoffSettledListeners.add(cb);
+    return;
+  }
+  scheduleMicrotask(cb);
+}
+
+/// Tests: the simulated handoff finished.
+void completeSoftKeyboardHandoffForTest() {
+  softKeyboardHandoffPendingForTest = false;
+  final listeners = List.of(_handoffSettledListeners);
+  _handoffSettledListeners.clear();
+  for (final l in listeners) {
+    scheduleMicrotask(l);
+  }
+}
+
+/// Tests: labels passed to [handoffSoftKeyboardToField], in call order.
+final softKeyboardTargetedHandoffs = <List<String>>[];
+
+/// Web: focus the Flutter field labelled with one of [labels] directly.
+bool handoffSoftKeyboardToField(
+  List<String> labels, {
+  double? left,
+  double? top,
+  double? width,
+  double? height,
+}) {
+  softKeyboardTargetedHandoffs.add(List.of(labels));
+  return false;
+}
 
 /// Web: capture-phase listener so the proxy is focused in the tap itself.
 void installSoftKeyboardPrimer() {}

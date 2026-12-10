@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 import 'dart:js_interop';
 
@@ -477,11 +478,20 @@ void primeSoftKeyboard({bool decimal = false, String? via}) {
   // at pointerup, before touchend. Capture-phase touchend/click owns
   // focus().
   if (via == null || via == 'dart') return;
-  _handoffTimer?.cancel();
+  // A touch tap delivers touchend and then a compatibility click, and
+  // the editor may already have started the primer → field handoff in
+  // between (type-pill tap). Cancelling that poll here left the proxy
+  // holding focus with data-kb-block=1 forever, so the field never got
+  // the keyboard back. Keep a running poll; only start a fresh cycle
+  // when none is running.
+  final polling = _handoffRafPending && _handoffTimer != null;
+  if (!polling) {
+    _handoffTimer?.cancel();
+    _handoffTries = 0;
+    _handoffRafPending = false;
+  }
   _inputModeLock?.cancel();
-  _handoffTries = 0;
   _handoffDone = false;
-  _handoffRafPending = false;
   _noteViewport();
   input.focus(web.FocusOptions(preventScroll: true));
 }
@@ -552,8 +562,28 @@ void handoffSoftKeyboard() {
 bool _isPrimer(web.Element el) =>
     identical(el, _keyboardPrimer) || el.getAttribute('data-kb-primer') == '1';
 
+/// Flutter's iOS autofill form adds a hidden `input.submitBtn`. It sits
+/// inside `flt-text-editing-host`, so it looked like a text field and
+/// could win a handoff; focusing it shows no keyboard.
+bool _isSubmitButton(web.Element el) =>
+    (el.getAttribute('class') ?? '').split(' ').contains('submitBtn') ||
+    el.getAttribute('type') == 'submit';
+
+/// Dormant autofill inputs from a field that was replaced (Debit →
+/// Sync swaps Amount for "Actual balance") are parked at about
+/// -9999,-9999. They are still connected and 16×16, so a handoff could
+/// focus one: no keyboard, and the visible field looks unfocused.
+bool _isParkedOffScreen(web.Element el) {
+  final r = (el as web.HTMLElement).getBoundingClientRect();
+  final vw = web.window.innerWidth.toDouble();
+  final vh = web.window.innerHeight.toDouble();
+  return r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh;
+}
+
 bool _isFlutterField(web.Element el) {
   if (_isPrimer(el)) return false;
+  if (_isSubmitButton(el)) return false;
+  if (_isParkedOffScreen(el)) return false;
   if (el.getAttribute('data-semantics-role') == 'text-field') return true;
   final cls = el.getAttribute('class') ?? '';
   if (cls.contains('flt-text-editing')) return true;
@@ -575,6 +605,8 @@ Iterable<web.Element> _flutterFields() sync* {
     final el = node as web.Element;
     if (_isPrimer(el)) continue;
     if (el.getAttribute('data-kb-stale') == '1') continue;
+    if (_isSubmitButton(el)) continue;
+    if (_isParkedOffScreen(el)) continue;
     yield el;
   }
 }
@@ -696,6 +728,131 @@ bool _tryHandoff({bool lastResort = false}) {
   return false;
 }
 
+/// Visible Flutter editing input whose box overlaps the field rect the
+/// most (iOS editing host inputs are laid over the focused field; dormant
+/// autofill inputs are parked far off-screen).
+web.Element? _fieldOverlapping(
+  List<web.Element> fields,
+  double left,
+  double top,
+  double width,
+  double height,
+) {
+  web.Element? best;
+  var bestArea = 0.0;
+  final right = left + width;
+  final bottom = top + height;
+  for (final el in fields) {
+    if (!_isCandidateHandoffTarget(el)) continue;
+    final r = (el as web.HTMLElement).getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    final ox = math.min(right, r.right.toDouble()) - math.max(left, r.left.toDouble());
+    final oy = math.min(bottom, r.bottom.toDouble()) - math.max(top, r.top.toDouble());
+    if (ox <= 0 || oy <= 0) continue;
+    final area = ox * oy;
+    if (area > bestArea) {
+      bestArea = area;
+      best = el;
+    }
+  }
+  return best;
+}
+
+String _ariaFirstLine(web.Element el) =>
+    (el.getAttribute('aria-label') ?? '').split('\n').first.trim().toLowerCase();
+
+/// Hand the keyboard to the Flutter field whose label starts with one of
+/// [labels] (checked in order), e.g. "Amount borrowed" on a Loan where
+/// Label sits above it and would otherwise win the generic handoff.
+///
+/// Unlike [handoffSoftKeyboard] this also works after an earlier handoff
+/// finished (`_handoffDone`) and when the proxy was dropped: it focuses
+/// the target input directly, input → input, so a keyboard that is up
+/// stays up. Returns true if that field is the active element.
+bool handoffSoftKeyboardToField(
+  List<String> labels, {
+  double? left,
+  double? top,
+  double? width,
+  double? height,
+}) {
+  if (!_shouldPrimeKeyboard) return false;
+  final fields = _flutterFields().toList();
+  web.Element? target;
+  // Without the semantics tree (a normal iPhone, no screen reader) the
+  // editing inputs carry no aria-label, so match the DOM input that
+  // Flutter laid over the field's box instead.
+  if (left != null && top != null && width != null && height != null) {
+    target = _fieldOverlapping(fields, left, top, width, height);
+  }
+  for (final want in labels) {
+    if (target != null) break;
+    final w = want.toLowerCase();
+    for (final el in fields) {
+      if (_ariaFirstLine(el).startsWith(w) && _prepareHandoffTarget(el)) {
+        target = el;
+        break;
+      }
+    }
+    if (target != null) break;
+  }
+  if (target == null) return false;
+  final active = web.document.activeElement;
+  if (identical(active, target)) {
+    if (_keyboardPrimer != null && !_handoffDone) scheduleMicrotask(_dropPrimer);
+    return true;
+  }
+  final mode = _keyboardPrimer?.inputMode ?? '';
+  final root = web.document.documentElement;
+  final hadBlock = root?.getAttribute('data-kb-block');
+  root?.setAttribute('data-kb-block', 'handoff');
+  (target as web.HTMLElement).focus(web.FocusOptions(preventScroll: true));
+  final now = web.document.activeElement;
+  final ok = identical(now, target);
+  if (ok) {
+    if (mode.isNotEmpty) _lockHandoffInputMode(target, mode);
+    if (_keyboardPrimer != null) {
+      scheduleMicrotask(_dropPrimer);
+    } else {
+      _disarmViewFocusBlock();
+    }
+  } else if (hadBlock == null) {
+    root?.removeAttribute('data-kb-block');
+  } else {
+    root?.setAttribute('data-kb-block', hadBlock);
+  }
+  return ok;
+}
+
+final _handoffSettledListeners = <void Function()>[];
+
+/// True while the keyboard proxy holds focus (or its handoff is still
+/// polling) and has not yet been handed to a Flutter field.
+bool get softKeyboardHandoffPending =>
+    _keyboardPrimer != null &&
+    !_handoffDone &&
+    (_viewFocusBlocked || _handoffRafPending);
+
+/// Runs [cb] after the primer → Flutter field handoff has settled
+/// (handed off, or given up). Runs it in a microtask when no handoff is
+/// pending (desktop, or the proxy was never primed).
+void whenSoftKeyboardHandoffSettled(void Function() cb) {
+  if (!softKeyboardHandoffPending) {
+    scheduleMicrotask(cb);
+    return;
+  }
+  _handoffSettledListeners.add(cb);
+}
+
+void _notifyHandoffSettled() {
+  if (_handoffSettledListeners.isEmpty) return;
+  final listeners = List.of(_handoffSettledListeners);
+  _handoffSettledListeners.clear();
+  for (final l in listeners) {
+    scheduleMicrotask(l);
+  }
+}
+
 void _dropPrimer() {
   _handoffTimer?.cancel();
   _handoffTimer = null;
@@ -707,6 +864,7 @@ void _dropPrimer() {
     // not have to create it inside the gesture.
     input.value = '';
   }
+  _notifyHandoffSettled();
 }
 
 /// Drop a primed proxy so the iOS keyboard hides. Used when the
@@ -722,6 +880,7 @@ void _abandonHandoff() {
   _handoffTimer = null;
   _handoffRafPending = false;
   _disarmViewFocusBlock();
+  _notifyHandoffSettled();
 }
 
 /// Hide leftover Flutter editing inputs from a closed editor so they
@@ -789,6 +948,7 @@ void releaseSoftKeyboard() {
     input.blur();
   }
   _recyclePrimer();
+  _notifyHandoffSettled();
 }
 
 bool get _shouldPrimeKeyboard {
