@@ -105,11 +105,11 @@ class BalanceEngine {
       byDate.putIfAbsent(o.date, () => []).add(o);
     }
 
-    // Syncs (spec 015) pin a day's close after its occurrences. With none,
-    // the walk below is the plain walk.
+    // Syncs (spec 015) pin the balance at their place in the day's order
+    // (DEV-37). With none, the walk below is the plain walk.
     final syncPlan = SyncPlan.build(events, eventOrder, seed);
     final syncRecords = syncPlan.beforeSeedRecords();
-    final syncOcc = <Occurrence>[];
+    var syncDays = false;
 
     // Walk from seed to rangeEnd so opening balances stay correct even when
     // the requested window starts after seedDate.
@@ -118,19 +118,21 @@ class BalanceEngine {
     var cursor = seed;
     while (CalendarMath.compare(cursor, rangeEnd) <= 0) {
       final dayOcc = byDate[cursor] ?? const <Occurrence>[];
-      for (final o in dayOcc) {
-        if (!o.skipped) {
-          balance += o.signedDelta;
+      if (syncPlan.byDay.containsKey(cursor)) {
+        // A day with a sync: its moves and the sync(s) in rank order (a
+        // sync pins the balance at its position, see [SyncPlan]).
+        final merged = <Occurrence>[];
+        balance = syncPlan.walkDay(cursor, balance, dayOcc,
+            merged: merged, records: syncRecords);
+        if (CalendarMath.compare(cursor, rangeStart) >= 0) {
+          byDate[cursor] = merged;
+          syncDays = true;
         }
-      }
-      if (!syncPlan.isEmpty) {
-        final inWindow = CalendarMath.compare(cursor, rangeStart) >= 0;
-        final before = syncOcc.length;
-        balance = syncPlan.pin(cursor, balance,
-            occurrences: inWindow ? syncOcc : null, records: syncRecords);
-        if (syncOcc.length > before) {
-          // The day's sync occurrences follow its others.
-          (byDate[cursor] ??= []).addAll(syncOcc.sublist(before));
+      } else {
+        for (final o in dayOcc) {
+          if (!o.skipped) {
+            balance += o.signedDelta;
+          }
         }
       }
       if (CalendarMath.compare(cursor, rangeStart) >= 0) {
@@ -139,8 +141,8 @@ class BalanceEngine {
       cursor = cursor.add(const Duration(days: 1));
     }
 
-    if (syncOcc.isNotEmpty) {
-      // Merge the sync occurrences in: each after its day's others.
+    if (syncDays) {
+      // Days with a sync carry their merged (rank-ordered) occurrences.
       return BalanceSeries(
         points: points,
         occurrences: [

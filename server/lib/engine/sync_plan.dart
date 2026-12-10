@@ -57,6 +57,13 @@ int Function(String eventId) eventRanker(
 /// A stream's active syncs by day (spec 015): each day's list in rank
 /// order, the last one wins. Syncs before the seed have no effect and are
 /// only reported ([beforeSeed]).
+///
+/// Same-day order (DEV-37, Ali's rule): a sync applies at the START of its
+/// day, before every other transaction that day, whatever the creation
+/// order or event_order. Its drift is the sync balance minus the previous
+/// day's close; the day's close is the sync balance plus that day's other
+/// transactions. Several syncs on one day keep the old winner rule (the
+/// last-ranked wins, the others are superseded and move nothing).
 class SyncPlan {
   SyncPlan._(this.byDay, this.beforeSeed);
 
@@ -106,6 +113,48 @@ class SyncPlan {
             beforeSeed: true,
           ),
       ];
+
+  /// Walks one day that has a sync: the sync(s) first, then [dayOcc] (the
+  /// day's other occurrences, already in rank order; skipped ones move
+  /// nothing). The winning sync sets the balance to its amount; each
+  /// record's `calculated` is [balance] on entry (the previous day's close),
+  /// so its drift is the sync balance minus that close. Superseded syncs
+  /// move nothing. Returns the day's closing balance and appends the day's
+  /// occurrences, syncs first, to [merged].
+  Decimal walkDay(DateTime day, Decimal balance, List<Occurrence> dayOcc,
+      {required List<Occurrence> merged, required List<SyncRecord> records}) {
+    final list = byDay[day];
+    final opening = balance;
+    if (list != null) {
+      final winner = list.last;
+      for (final e in list) {
+        final won = identical(e, winner);
+        records.add(SyncRecord(
+          eventId: e.id,
+          date: day,
+          balance: e.amount,
+          calculated: opening,
+          superseded: !won,
+        ));
+        merged.add(Occurrence(
+          eventId: e.id,
+          date: day,
+          signedDelta: won ? e.amount - opening : Decimal.zero,
+          skipped: false,
+          component: 'sync',
+          syncBalance: e.amount,
+          calculated: opening,
+          superseded: !won,
+        ));
+      }
+      balance = winner.amount;
+    }
+    for (final o in dayOcc) {
+      if (!o.skipped) balance += o.signedDelta;
+      merged.add(o);
+    }
+    return balance;
+  }
 
   /// Pins [day]'s close: returns the new balance (the winner's amount, or
   /// [calculated] when the day has no sync). Adds the day's sync

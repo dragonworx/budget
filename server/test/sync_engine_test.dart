@@ -99,27 +99,125 @@ void main() {
       });
     });
 
-    test('the pin comes after same-day moves, whatever their rank', () {
-      final s = run([
-        sync('s1', '1000', d(2027, 1, 5)),
+    test(
+        'a sync applies at the start of its day: the day\'s other moves '
+        'build on it, whatever their rank (DEV-37)', () {
+      final events = [
         ev('in', Direction.credit, '20', d(2027, 1, 5)),
+        sync('s1', '1000', d(2027, 1, 5)),
         ev('out', Direction.debit, '30', d(2027, 1, 5)),
-      ], order: [
-        's1',
-        'in',
-        'out'
-      ]);
-      expect(close(s, d(2027, 1, 5)), '1000.00');
-      expect(s.syncs.single.calculated, dec('90'));
-      // The sync occurrence follows the day's others.
-      expect([
-        for (final o in s.occurrences)
-          if (o.date == d(2027, 1, 5)) o.eventId
-      ], [
-        'in',
-        'out',
-        's1'
-      ]);
+      ];
+      for (final order in [
+        ['in', 's1', 'out'],
+        ['in', 'out', 's1'],
+        ['s1', 'in', 'out'],
+        <String>[],
+      ]) {
+        final s = run(events, order: order);
+        // Seed 100 closes Jan 4; the sync sets 1000; +20 -30 follow.
+        expect(close(s, d(2027, 1, 5)), '990.00', reason: '$order');
+        expect(s.syncs.single.calculated, dec('100'), reason: '$order');
+        expect(s.syncs.single.drift, dec('900'), reason: '$order');
+        expect([
+          for (final o in s.occurrences)
+            if (o.date == d(2027, 1, 5)) o.eventId
+        ], [
+          's1',
+          'in',
+          'out'
+        ], reason: 'the sync comes first in the day');
+        final syncOcc = s.occurrences.firstWhere((o) => o.component == 'sync');
+        expect(syncOcc.signedDelta, dec('900'));
+        expect(syncOcc.calculated, dec('100'));
+      }
+    });
+
+    group("Ali's case: a debit added on a same-day sync day", () {
+      // Sync to 369 on 11 Jan, with a -8 that day; Jan 10 closes at 1000.
+      final today = d(2027, 1, 11);
+      BudgetEvent debit(String amount, DateTime day) =>
+          ev('new', Direction.debit, amount, day);
+      final base = [
+        ev('fee', Direction.debit, '8', today),
+        sync('s1', '369', today),
+      ];
+
+      test('add: the day ends at 369 - 8 - 100, delete restores 369 - 8', () {
+        final before = run(base, order: ['fee', 's1'], seed: '1000');
+        expect(close(before, d(2027, 1, 10)), '1000.00');
+        expect(close(before, today), '361.00');
+        // Drift: the sync balance minus the previous day's close.
+        expect(before.syncs.single.calculated, dec('1000'));
+        expect(before.syncs.single.drift, dec('-631'));
+
+        final after = run([...base, debit('100', today)],
+            order: ['fee', 's1', 'new'], seed: '1000');
+        expect(close(after, today), '261.00');
+        expect(after.syncs.single.drift, dec('-631'),
+            reason: 'the drift does not move when a transaction is added');
+        expect(close(after, d(2027, 1, 12)), '261.00');
+
+        final deleted = run(base, order: ['fee', 's1'], seed: '1000');
+        expect(close(deleted, today), '361.00');
+      });
+
+      test('a sync alone: the day ends at the sync balance; +100 -> X - 100',
+          () {
+        final only = [sync('s1', '369', today)];
+        expect(close(run(only, seed: '1000'), today), '369.00');
+        final s = run([...only, debit('100', today)], seed: '1000');
+        expect(close(s, today), '269.00');
+      });
+
+      test("the day's balance is the same whatever the order", () {
+        for (final order in [
+          ['new', 'fee', 's1'],
+          ['fee', 'new', 's1'],
+          ['s1', 'fee', 'new'],
+          <String>[],
+        ]) {
+          final s =
+              run([...base, debit('100', today)], order: order, seed: '1000');
+          expect(close(s, today), '261.00', reason: '$order');
+        }
+      });
+
+      test('edit: the amount changes the end of day by the same amount', () {
+        final s = run([...base, debit('150', today)],
+            order: ['fee', 's1', 'new'], seed: '1000');
+        expect(close(s, today), '211.00');
+      });
+
+      test('move onto the day counts; off it the sync absorbs it', () {
+        final yesterday = d(2027, 1, 10);
+        final y = run([...base, debit('100', yesterday)],
+            order: ['fee', 's1', 'new'], seed: '1000');
+        expect(close(y, yesterday), '900.00');
+        // The sync resets the balance at the start of today.
+        expect(close(y, today), '361.00');
+        expect(y.syncs.single.calculated, dec('900'));
+        expect(y.syncs.single.drift, dec('-531'));
+        final moved = run([...base, debit('100', today)],
+            order: ['fee', 's1', 'new'], seed: '1000');
+        expect(close(moved, today), '261.00');
+      });
+
+      test('a recurring transaction on the sync day counts after the sync', () {
+        final daily = ev('rent', Direction.debit, '40', d(2027, 1, 9),
+            unit: RecurrenceUnit.days);
+        for (final order in [
+          ['s1', 'rent'],
+          ['rent', 's1']
+        ]) {
+          final s = run([sync('s1', '500', today), daily],
+              order: order, seed: '1000');
+          // Jan 9, 10: 920; the sync sets 500 on Jan 11, rent follows.
+          expect(close(s, d(2027, 1, 10)), '920.00');
+          expect(close(s, today), '460.00', reason: '$order');
+          expect(s.syncs.single.calculated, dec('920'));
+          expect(close(s, d(2027, 1, 12)), '420.00');
+        }
+      });
     });
 
     test('two syncs on one day: the later-ranked wins, the other superseded',
@@ -156,10 +254,11 @@ void main() {
       final neg = run([sync('n', '-1234.56', d(2027, 1, 2))]);
       expect(close(neg, d(2027, 1, 2)), '-1234.56');
       expect(neg.syncs.single.drift, dec('-1334.56'));
-      // On the seed date: after the seed and that day's moves.
+      // On the seed date: set from the seed, then that day's moves (+10).
       final seedDay = run([weekly, sync('sd', '42', d(2027, 1, 1))]);
-      expect(close(seedDay, d(2027, 1, 1)), '42.00');
-      expect(seedDay.syncs.single.calculated, dec('110'));
+      expect(close(seedDay, d(2027, 1, 1)), '52.00');
+      expect(seedDay.syncs.single.calculated, dec('100'));
+      expect(seedDay.syncs.single.drift, dec('-58'));
     });
 
     test('a before-seed sync is ignored and flagged', () {
@@ -190,8 +289,9 @@ void main() {
     test('a future sync applies on its day', () {
       final s =
           run([weekly, sync('f', '-5', d(2040, 6, 1))], to: d(2040, 6, 2));
-      expect(close(s, d(2040, 6, 1)), '-5.00');
-      expect(close(s, d(2040, 6, 2)), '-5.00');
+      // -5 at the start of the day, then the weekly +10 that falls on it.
+      expect(close(s, d(2040, 6, 1)), '5.00');
+      expect(close(s, d(2040, 6, 2)), '5.00');
     });
 
     test('a disabled sync or a hidden Sync category has no effect', () {
@@ -397,7 +497,8 @@ void main() {
     final bSide = ev('tb', Direction.credit, '50', d(2027, 1, 5));
     final a = run([aSide, sync('s', '1000', d(2027, 1, 5))]);
     final b = run([bSide]);
-    expect(close(a, d(2027, 1, 5)), '1000.00');
+    // The sync sets 1000 at the start of the day, then A's -50 applies.
+    expect(close(a, d(2027, 1, 5)), '950.00');
     expect(close(b, d(2027, 1, 5)), '150.00');
   });
 }
