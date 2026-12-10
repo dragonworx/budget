@@ -185,6 +185,22 @@ void main() {
     expect(h.created, isEmpty);
   });
 
+  testWidgets('a one-day selection shows that day\'s end-of-day balance, '
+      'not the opening balance', (tester) async {
+    await _pump(tester);
+    // 15 Oct: +1000 credit lifts 1000 -> 2000 that day.
+    final g = await _hold(tester, Offset(_x(14), _y(1600)));
+    await g.up();
+    await tester.pump();
+    expect(_card, findsOneWidget);
+    expect(_range(tester), '15 Oct 2026');
+    expect(find.byKey(const ValueKey('sel-row-start')), findsNothing);
+    expect(find.byKey(const ValueKey('sel-row-balance')), findsOneWidget);
+    expect(find.text('Balance'), findsOneWidget);
+    expect(find.text('end of day 15/10'), findsOneWidget);
+    expect(_txt(tester, 'selection-end-balance'), contains('2,000'));
+  });
+
   for (final kind in const [PointerDeviceKind.touch, PointerDeviceKind.mouse]) {
     testWidgets('${kind.name}: a held selection dragged past either edge '
         'never moves the view and clamps to the visible days', (tester) async {

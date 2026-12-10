@@ -3485,27 +3485,46 @@ class _BalanceChartState extends State<BalanceChart>
         ),
       ],
     );
+    // A one-day selection (the Daily preset on Today, or a single picked
+    // day) has one balance: that day's closing balance, which includes the
+    // day's transactions. Showing "Start · opening" first made it read as
+    // the day's balance, but it is the previous day's close and does not
+    // move when a transaction dated that day is added.
+    final oneDay = sum.days == 1;
     final stats = <Widget>[
-      row(
-        'Start',
-        'opening ${dm.format(sum.start)}',
-        Text(
-          formatMoneyAmount(sum.startBalance),
-          key: const ValueKey('selection-start-balance'),
-          style: strong,
+      if (oneDay)
+        row(
+          'Balance',
+          'end of day ${dm.format(sum.end)}',
+          Text(
+            formatMoneyAmount(sum.endBalance),
+            key: const ValueKey('selection-end-balance'),
+            style: strong,
+          ),
+          const ValueKey('sel-row-balance'),
+        )
+      else
+        row(
+          'Start',
+          'opening ${dm.format(sum.start)}',
+          Text(
+            formatMoneyAmount(sum.startBalance),
+            key: const ValueKey('selection-start-balance'),
+            style: strong,
+          ),
+          const ValueKey('sel-row-start'),
         ),
-        const ValueKey('sel-row-start'),
-      ),
-      row(
-        'End',
-        'close ${dm.format(sum.end)}',
-        Text(
-          formatMoneyAmount(sum.endBalance),
-          key: const ValueKey('selection-end-balance'),
-          style: strong,
+      if (!oneDay)
+        row(
+          'End',
+          'close ${dm.format(sum.end)}',
+          Text(
+            formatMoneyAmount(sum.endBalance),
+            key: const ValueKey('selection-end-balance'),
+            style: strong,
+          ),
+          const ValueKey('sel-row-end'),
         ),
-        const ValueKey('sel-row-end'),
-      ),
       row(
         net > 0
             ? 'Gain'
