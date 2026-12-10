@@ -10,7 +10,11 @@ import 'package:budget_client/features/timeline/stack_lanes.dart';
 import 'package:budget_client/features/timeline/sync_markers.dart';
 import 'package:budget_client/features/variables/variable_impact.dart';
 import 'package:decimal/decimal.dart';
+
+import 'dart:ui' show ImageByteFormat;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'loan_editor_test.dart' show pumpEditor, enter, tapKey, streams, events;
@@ -87,7 +91,7 @@ Widget _chart(BalanceSeries series, Size size, double days) => MaterialApp(
 void main() {
   tearDown(() {
     debugSyncMarkers = null;
-    debugSyncLabel = null;
+    debugSyncSteps = null;
   });
 
   group('model', () {
@@ -161,7 +165,6 @@ void main() {
 
   group('texts', () {
     test('labels, drift, row details, same-day notes', () {
-      expect(syncLabel(_d('-1234.56')), contains('1,234.56'));
       expect(driftLabel(_d('12.34')), contains('+'));
       expect(driftLabel(_d('12.34')), endsWith('drift'));
       final rec = SyncRecord(
@@ -317,19 +320,118 @@ void main() {
       }
     }
 
-    testWidgets('fine zoom: "Sync \$X" / "+\$Y drift" labels', (tester) async {
+    testWidgets('DEV-38: fine zoom draws the rings but no "Sync \$X" / '
+        '"drift" text boxes on the chart', (tester) async {
       tester.view.physicalSize = const Size(1400, 800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final labels = <(String, String?)>[];
-      debugSyncLabel = (a, b, _) => labels.add((a, b));
+      var drawn = <(DateTime, Offset, int)>[];
+      debugSyncMarkers = (m) => drawn = m;
       await tester.pumpWidget(
         _chart(_weeklySyncs(days: 60), const Size(1400, 800), 30),
       );
       await tester.pump(const Duration(seconds: 1));
-      expect(labels, isNotEmpty);
-      expect(labels.first.$1, syncLabel(_d('1000')));
-      expect(labels.first.$2, driftLabel(_d('11.34')));
+      expect(drawn, isNotEmpty, reason: 'the sync markers stay');
+      // The chart paints on a canvas; the label hook it used to expose is
+      // gone, and no semantics/text node carries the old label text.
+      expect(find.textContaining('drift'), findsNothing);
+      expect(find.textContaining('Sync \$'), findsNothing);
+    });
+
+    for (final (name, days) in const [
+      ('fine (30 days)', 30.0),
+      ('l0 (8 weeks)', 56.0),
+      ('l1 (1 year)', 365.0),
+      ('l2 (10 years)', 3600.0),
+    ]) {
+      for (final size in const [Size(1400, 800), Size(320, 640)]) {
+        testWidgets(
+          'DEV-38 $name at ${size.width.toInt()}: every sync day paints its '
+          'Sync step (previous close to sync balance) and a guide',
+          (tester) async {
+            tester.view.physicalSize = size;
+            tester.view.devicePixelRatio = 1;
+            addTearDown(tester.view.reset);
+            final s = _weeklySyncs(days: days > 100 ? 800 : 60);
+            var steps = <({DateTime day, double x, Offset from, Offset to})>[];
+            debugSyncSteps = (v) => steps = v;
+            await tester.pumpWidget(_chart(s, size, days));
+            await tester.pump(const Duration(seconds: 1));
+            expect(steps, isNotEmpty, reason: 'sync steps are painted');
+            final inView = s.syncOccurrences
+                .where(
+                  (o) => !o.date.isAfter(DateTime(2100, 1, 1 + days.ceil())),
+                )
+                .length;
+            expect(steps.length, lessThanOrEqualTo(inView));
+            for (final st in steps) {
+              expect(st.x, inInclusiveRange(-1, size.width + 1));
+              // Each pin is 1000 vs a calculated 988.66: a visible rise.
+              expect(
+                st.from.dy,
+                greaterThan(st.to.dy),
+                reason: 'segment runs from the previous close up to the sync',
+              );
+              expect(st.from.dx, st.to.dx, reason: 'vertical segment');
+            }
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+    }
+
+    testWidgets('DEV-38: a zero-drift sync still paints its guide line '
+        'and the segment is empty', (tester) async {
+      tester.view.physicalSize = const Size(1400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final base = _weeklySyncs(days: 60);
+      final series = BalanceSeries(
+        points: base.points,
+        occurrences: base.occurrences,
+        syncOccurrences: [_pin('z', DateTime(2100, 1, 10), '1000', '1000')],
+      );
+      var steps = <({DateTime day, double x, Offset from, Offset to})>[];
+      debugSyncSteps = (v) => steps = v;
+      final key = GlobalKey();
+      Future<(int, int Function(int, int))> render(BalanceSeries v) async {
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: key,
+            child: _chart(v, const Size(1400, 800), 30),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        final boundary =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = (await tester.runAsync(() => boundary.toImage()))!;
+        final data = (await tester.runAsync(
+          () => image.toByteData(format: ImageByteFormat.rawRgba),
+        ))!;
+        return (
+          image.width,
+          (int x, int y) {
+            final o = (y * image.width + x) * 4;
+            return data.getUint8(o) << 16 |
+                data.getUint8(o + 1) << 8 |
+                data.getUint8(o + 2);
+          },
+        );
+      }
+
+      final withSync = await render(series);
+      expect(steps, hasLength(1));
+      expect(steps.single.from, steps.single.to, reason: 'drift 0: no rise');
+      final gx = steps.single.x.floor();
+      final without = await render(
+        BalanceSeries(points: base.points, occurrences: base.occurrences),
+      );
+      const y = 300;
+      var differs = false;
+      for (var x = gx - 1; x <= gx + 1; x++) {
+        if (withSync.$2(x, y) != without.$2(x, y)) differs = true;
+      }
+      expect(differs, isTrue, reason: 'the guide column is painted');
     });
 
     testWidgets('day totals: a "Sync to" row', (tester) async {
@@ -353,6 +455,67 @@ void main() {
       expect(on.gains, 0);
       final off = state.pickDayStats(DateTime(2100, 1, 8)) as PickDayStats;
       expect(off.sync, isNull);
+    });
+  });
+
+  group("same-day sync order (DEV-37)", () {
+    // The server's answer for Ali's case: a Sync to 369 applied first on the
+    // day (the previous day closed at 1000), then a -8 and a $100 debit. The
+    // day closes at 369 - 8 - 100 = 261; the Sync's drift (369 - 1000) does
+    // not move when a transaction is added.
+    BalanceSeries series({required bool withDebit}) => BalanceSeries.fromJson({
+      'points': [
+        {'date': '2100-01-10', 'closingBalance': '1000'},
+        {'date': '2100-01-11', 'closingBalance': withDebit ? '261' : '361'},
+      ],
+      'occurrences': [
+        {
+          'eventId': 's1',
+          'date': '2100-01-11',
+          'signedDelta': '-631',
+          'component': 'sync',
+          'syncBalance': '369',
+          'calculated': '1000',
+        },
+        {'eventId': 'fee', 'date': '2100-01-11', 'signedDelta': '-8'},
+        if (withDebit)
+          {'eventId': 'new', 'date': '2100-01-11', 'signedDelta': '-100'},
+      ],
+      'syncs': [
+        {
+          'eventId': 's1',
+          'date': '2100-01-11',
+          'balance': '369',
+          'calculated': '1000',
+          'superseded': false,
+        },
+      ],
+    });
+
+    testWidgets('the day pick shows the day ending at 369 - 8 - 100 after a '
+        'debit is added on the Sync day', (tester) async {
+      tester.view.physicalSize = const Size(1400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      Future<PickDayStats> stats(BalanceSeries s) async {
+        await tester.pumpWidget(_chart(s, const Size(1400, 800), 30));
+        await tester.pump(const Duration(seconds: 1));
+        final state = tester.state(find.byType(BalanceChart)) as dynamic;
+        return state.pickDayStats(DateTime(2100, 1, 11)) as PickDayStats;
+      }
+
+      final before = await stats(series(withDebit: false));
+      expect(before.balance, 361);
+      expect(before.losses, 8);
+      expect(before.sync, contains('369'));
+
+      final after = await stats(series(withDebit: true));
+      expect(after.balance, 261, reason: 'Sync 369, -8 and -100 all count');
+      expect(after.losses, 108);
+      // The Sync line is unchanged: actual minus expected at the Sync.
+      expect(after.sync, before.sync);
+      expect(series(withDebit: true).syncOccurrences.single.drift, _d('-631'));
     });
   });
 

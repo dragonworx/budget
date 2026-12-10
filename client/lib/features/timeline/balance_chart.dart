@@ -5853,6 +5853,7 @@ class _BalanceChartPainter extends CustomPainter {
     _paintMarkers(canvas, layout, viewEnd, dateOnly(seedDate));
     perfStart('chart.series');
     _paintSeries(canvas, layout, scale, visible, seed, viewEnd);
+    _paintSyncSteps(canvas, layout, scale, seed);
     perfFinish();
     perfStart('chart.occ');
     _paintOccurrences(canvas, layout, scale, viewEnd, seed);
@@ -8234,11 +8235,78 @@ class _BalanceChartPainter extends CustomPainter {
     debugExactMarkers?.call(marks);
   }
 
+  /// DEV-38: a sync's own step on the balance line. A sync applies at the
+  /// START of its day, so on that day the line first rises (or falls) from
+  /// the previous close to the sync balance in the Sync colour, then the
+  /// day's other transactions step it on to the close in the normal line
+  /// style (the normal riser underneath is the whole day's step; this
+  /// draws the Sync's part of it on top). A thin Sync-colour guide runs
+  /// down the day's start edge across the plot, so a sync shows even when
+  /// its drift is zero. Drawn at every zoom (one guide per pixel column
+  /// when days are narrower than a pixel) and in the lanes view; no text.
+  void _paintSyncSteps(
+    Canvas canvas,
+    ChartLayout layout,
+    _YScale scale,
+    DateTime seed,
+  ) {
+    final marks = syncMarksOf(series.syncOccurrences);
+    if (marks.isEmpty) return;
+    final plot = layout.plot;
+    final viewEnd = addDays(viewStart, visibleDays);
+    int idx(DateTime d) =>
+        DateTime.utc(d.year, d.month, d.day).millisecondsSinceEpoch ~/ 86400000;
+    final (m0, m1) = syncMarkRange(marks, idx(viewStart) - 1, idx(viewEnd) + 1);
+    if (m0 >= m1) {
+      debugSyncSteps?.call(const []);
+      return;
+    }
+    double xOf(SyncMark m) =>
+        layout.xOf(_stepAt(m.day), viewStart, visibleDays);
+    final columns = syncColumns(marks.sublist(m0, m1), xOf);
+    final guide = Paint()
+      ..color = AppTheme.syncColor.withValues(alpha: 0.38)
+      ..strokeWidth = 1;
+    final step = Paint()
+      ..color = AppTheme.syncColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round;
+    // The balance line is a similar teal, so the Sync step gets a dark halo
+    // to read as its own, thicker segment (DEV-38).
+    final halo = Paint()
+      ..color = const Color(0xFF0B1118).withValues(alpha: 0.7)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 8
+      ..strokeCap = StrokeCap.round;
+    final drawn = <({DateTime day, double x, Offset from, Offset to})>[];
+    canvas.save();
+    canvas.clipRect(plot.inflate(1));
+    for (final col in columns) {
+      final m = col.last;
+      if (m.day.isBefore(seed)) continue;
+      final x = xOf(m);
+      if (x < plot.left - 1 || x > plot.right + 1) continue;
+      // The previous day's close = the sync's "calculated" (drift base).
+      final before = (m.winner.calculated ?? m.balance).toDouble();
+      final from = Offset(x, scale.yOf(before));
+      final to = Offset(x, scale.yOf(m.balance.toDouble()));
+      canvas.drawLine(Offset(x, plot.top), Offset(x, plot.bottom), guide);
+      if ((to - from).distance >= 0.5) {
+        canvas.drawLine(from, to, halo);
+        canvas.drawLine(from, to, step);
+      }
+      drawn.add((day: m.day, x: x, from: from, to: to));
+    }
+    canvas.restore();
+    debugSyncSteps?.call(drawn);
+  }
+
   /// Spec 015: every sync in view as an exact marker on the balance line
   /// (a teal ring with the Sync tick), at every zoom and in the lanes view; never
   /// grouped or hidden. Syncs in one pixel column share a ring with a
-  /// "×N" badge. Labels ("Sync \$X" / "+\$Y drift") go where they don't
-  /// meet another sync's label; the ring always draws.
+  /// "×N" badge. No text labels on the chart (DEV-38): a sync's balance and
+  /// drift are in the day's pick bubble and the transactions list.
   void _paintSyncMarkers(
     Canvas canvas,
     ChartLayout layout,
@@ -8256,7 +8324,6 @@ class _BalanceChartPainter extends CustomPainter {
       debugSyncMarkers?.call(const []);
       return;
     }
-    final closes = pointIndexOf(series.points).closeByDayMs;
     double xOf(SyncMark m) =>
         layout.xOf(_stepAt(m.day), viewStart, visibleDays);
     final columns = syncColumns(marks.sublist(m0, m1), xOf);
@@ -8279,27 +8346,16 @@ class _BalanceChartPainter extends CustomPainter {
       fontWeight: FontWeight.w700,
       color: AppTheme.text,
     );
-    final line1Style = labelStyle.copyWith(
-      color: AppTheme.syncColor,
-      fontWeight: FontWeight.w700,
-    );
-    final line2Style = labelStyle.copyWith(color: AppTheme.textMuted);
     const r = 5.5;
     final drawn = <(DateTime, Offset, int)>[];
-    // Labels keep clear of the other labels, and take at most one per
-    // global tile of visibleDays / K (the label budget), so a dense run
-    // of syncs doesn't bury the chart.
-    final placed = <Rect>[for (final h in labelHits) h.rect];
-    final k = math.max(1, groupLabelBudget(plot.width));
-    final tile = math.max(visibleDays / k, 1.0);
-    final tilesUsed = <int>{};
     canvas.save();
     canvas.clipRect(plot.inflate(1));
     for (final col in columns) {
       final m = col.last;
       if (m.day.isBefore(seed)) continue;
-      final y = closes[m.day.millisecondsSinceEpoch] ?? m.balance.toDouble();
-      final c = Offset(xOf(m), scale.yOf(y));
+      // The ring sits at the Sync balance: the top of the Sync step, at the
+      // start of the day (DEV-37 applies a Sync before the day's others).
+      final c = Offset(xOf(m), scale.yOf(m.balance.toDouble()));
       final n = col.fold(0, (a, x) => a + x.count);
       canvas.drawCircle(c, r + 1, bg);
       canvas.drawCircle(c, r, ring);
@@ -8324,49 +8380,6 @@ class _BalanceChartPainter extends CustomPainter {
         tp.paint(canvas, badge.topLeft + const Offset(2, 1));
       }
       drawn.add((m.day, c, n));
-      // The label: above the ring, else below; skipped where it would
-      // meet another label, or its tile already has one.
-      final t = (m.dayIndex / tile).floor();
-      if (tilesUsed.contains(t)) continue;
-      final drift = m.drift;
-      final s1 = col.length > 1 ? '${col.length} syncs' : syncLabel(m.balance);
-      final s2 = col.length > 1 || drift == null ? null : driftLabel(drift);
-      final t1 = _axisText.get(s1, line1Style, maxLines: 1);
-      final t2 = s2 == null ? null : _axisText.get(s2, line2Style, maxLines: 1);
-      final w = math.max(t1.width, t2?.width ?? 0) + 8;
-      final h = t1.height + (t2?.height ?? 0) + 4;
-      Rect at(double top) => Rect.fromLTWH(
-        (c.dx - w / 2).clamp(plot.left, math.max(plot.left, plot.right - w)),
-        top,
-        w,
-        h,
-      );
-      final above = at(c.dy - r - 4 - h), below = at(c.dy + r + 4);
-      Rect? rect;
-      for (final cand in [above, below]) {
-        if (cand.top < plot.top || cand.bottom > plot.bottom) continue;
-        if (placed.any((p) => p.overlaps(cand))) continue;
-        rect = cand;
-        break;
-      }
-      if (rect == null) continue;
-      placed.add(rect);
-      tilesUsed.add(t);
-      final rr = RRect.fromRectAndRadius(rect, const Radius.circular(4));
-      canvas.drawRRect(
-        rr,
-        Paint()..color = AppTheme.raised.withValues(alpha: 0.94),
-      );
-      canvas.drawRRect(
-        rr,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1
-          ..color = AppTheme.syncColor.withValues(alpha: 0.5),
-      );
-      t1.paint(canvas, Offset(rect.left + 4, rect.top + 2));
-      t2?.paint(canvas, Offset(rect.left + 4, rect.top + 2 + t1.height));
-      debugSyncLabel?.call(s1, s2, rect);
     }
     canvas.restore();
     debugSyncMarkers?.call(drawn);
@@ -9699,8 +9712,12 @@ bool debugExactMarkersDisabled = false;
 /// Tests: the sync rings drawn last paint (day, centre, syncs in it).
 void Function(List<(DateTime, Offset, int)> marks)? debugSyncMarkers;
 
+/// Test hook (DEV-38): the sync steps painted this frame: the day, the x of
+/// its guide line and the Sync-colour segment (previous close -> sync balance).
+void Function(List<({DateTime day, double x, Offset from, Offset to})> steps)?
+debugSyncSteps;
+
 /// Tests: a sync label painted (its two lines and rect).
-void Function(String line1, String? line2, Rect rect)? debugSyncLabel;
 @visibleForTesting
 int debugGroupLabelCandidates = 0;
 @visibleForTesting

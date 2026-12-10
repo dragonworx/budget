@@ -26,9 +26,6 @@ String formatDrift(Decimal v) {
 /// "+\$12.34 drift".
 String driftLabel(Decimal v) => '${formatDrift(v)} drift';
 
-/// "Sync \$1,234.56".
-String syncLabel(Decimal balance) => 'Sync ${formatSyncBalance(balance)}';
-
 /// "Calculated: \$1,222.22 · Drift +\$12.34".
 String calculatedLine(Decimal calculated, Decimal balance) =>
     'Calculated: ${formatSyncBalance(calculated)} · '
@@ -55,7 +52,7 @@ const futureSyncHint =
     'This date is in the future: a sync records a balance your bank '
     'already shows.';
 
-const syncBalanceHint = 'Balance shown by your bank at the end of this day';
+const syncBalanceHint = 'Your actual balance at the start of this day';
 
 /// An events-list sync row's second line ([date] already formatted).
 String syncRowDetail(String date, SyncRecord? r) {
