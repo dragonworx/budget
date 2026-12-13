@@ -229,8 +229,12 @@ void main() {
   testWidgets('a busy day with room for one name line shows the first name '
       'then "+N more" on that line', (tester) async {
     addTearDown(tester.view.reset);
-    // A short chart: only the total and one line fit above or below the dot.
-    final labels = await _labels(tester, const Size(1440, 150), [
+    // A short chart: a 56px plot, where only the total and one line fit
+    // above or below the dot. Sized from the layout, so date-axis rows
+    // added under the plot do not squeeze it.
+    const plotHeight = 56.0;
+    final axis = 1000 - ChartLayout.of(const Size(1440, 1000), 30).plot.height;
+    final labels = await _labels(tester, Size(1440, axis + plotHeight), [
       (10, -100, 'Rent'),
       (10, -100, 'Gym'),
       (10, -100, 'Phone'),

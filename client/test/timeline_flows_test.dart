@@ -327,6 +327,10 @@ Future<Offset> _revealTip(WidgetTester tester, PointerDeviceKind kind) =>
           .isNotEmpty,
     );
 
+/// With no category picked or remembered, a new event takes the category
+/// of the stream's most recently created event: Salary (listed last).
+const _newEventName = 'Salary';
+
 /// Salary a day after Rent, so every dot holds one event.
 void _singles(_Store s) {
   final t = s.txs['salary']!;
@@ -387,6 +391,10 @@ Future<void> _viewGo(WidgetTester tester, String which) async {
 }
 
 void main() {
+  // Device-local prefs (e.g. the last category used) start empty in every
+  // test, so no test depends on what an earlier one saved.
+  setUp(page.clearLocal);
+
   for (final size in const [Size(320, 640), Size(390, 844), Size(844, 390)]) {
     testWidgets('${size.width.toInt()}x${size.height.toInt()}: the span strip '
         "shows the chart's edge days and the selection wording, live while "
@@ -633,7 +641,7 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey('editor-save')));
       await tester.tap(find.byKey(const ValueKey('editor-save')));
       await tester.pumpAndSettle();
-      expect(store.calls, contains('create Rent'));
+      expect(store.calls, contains('create $_newEventName'));
       final made = store.txs.values.last;
       expect(made.startDate, shown.single);
       await tester.pump(const Duration(seconds: 6));
@@ -774,8 +782,8 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('editor-save')));
     await tester.pumpAndSettle();
-    expect(store.calls, contains('create Rent'));
-    expect(find.text('Created “Rent”'), findsOneWidget);
+    expect(store.calls, contains('create $_newEventName'));
+    expect(find.text('Created “$_newEventName”'), findsOneWidget);
     expect(find.byTooltip('Transactions (3)'), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
   });
@@ -811,7 +819,7 @@ void main() {
       await tester.ensureVisible(find.byKey(const ValueKey('editor-save')));
       await tester.tap(find.byKey(const ValueKey('editor-save')));
       await tester.pumpAndSettle();
-      expect(store.calls, contains('create Rent'));
+      expect(store.calls, contains('create $_newEventName'));
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(seconds: 6));
     });
@@ -2187,8 +2195,11 @@ void main() {
       expect(find.text('Transactions (2)'), findsNothing);
       expect(find.text('Plan a payment'), findsNothing);
       if (tiny) {
-        await tester.tapAt(const Offset(4, 4));
+        // Close More with Escape: a tap outside the menu also reaches
+        // what is under it (here the back arrow), as for every menu.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('more-share')), findsNothing);
         await tester.tap(find.byKey(const ValueKey('open-events')));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('panel-new-event')), findsOneWidget);

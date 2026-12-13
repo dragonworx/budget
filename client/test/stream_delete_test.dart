@@ -115,10 +115,8 @@ String _path(ProviderContainer c) =>
     c.read(routerProvider).routerDelegate.currentConfiguration.uri.path;
 
 Future<void> _openDelete(WidgetTester tester, String streamId) async {
-  final card = find.byKey(ValueKey('stream-card-$streamId'));
-  await tester.tap(
-    find.descendant(of: card, matching: find.byTooltip('Stream actions')),
-  );
+  // The card's ⋮ sits beside its tap target (not inside it).
+  await tester.tap(find.byKey(ValueKey('stream-actions-$streamId')));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Delete stream').last);
   await tester.pumpAndSettle();
