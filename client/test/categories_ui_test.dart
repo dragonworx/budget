@@ -871,6 +871,9 @@ void main() {
     expect(create, findsOneWidget);
     expect(find.text('Create category'), findsOneWidget);
     expect(find.text('Manage categories…'), findsNothing);
+    // It opens a dialog with a Name field: a touch on the row primes the
+    // phone keyboard inside the tap (the item acts a frame later).
+    expect(_touchPrimes(tester, 'editor-create-category-item', create), 'text');
     for (final id in [_wages, _rent, _groc]) {
       expect(
         tester.getTopLeft(create).dy,
@@ -975,6 +978,9 @@ void main() {
     final create = find.byKey(const ValueKey('editor-create-category'));
     expect(create, findsOneWidget);
     expect(find.text('Create a category'), findsOneWidget);
+    // It opens a dialog with a Name field: a touch on it primes the
+    // phone keyboard inside the tap.
+    expect(_touchPrimes(tester, 'editor-create-category', create), 'text');
     // Saving without one keeps the error.
     await tester.enterText(_field('editor-amount'), '5');
     await tester.tap(find.byKey(const ValueKey('editor-save')));
@@ -1942,4 +1948,13 @@ void main() {
       expect(find.textContaining('New subcategory of Rent'), findsOneWidget);
     },
   );
+}
+
+/// The keyboard kind a touch at the centre of [target] primes through
+/// hotspot [id], or null when it would not prime.
+String? _touchPrimes(WidgetTester tester, String id, Finder target) {
+  final hotspot = kbHotspots[id];
+  if (hotspot == null) return null;
+  final c = tester.getCenter(target);
+  return hotspot.hitArea(c.dx, c.dy) == null ? null : hotspot.kind;
 }

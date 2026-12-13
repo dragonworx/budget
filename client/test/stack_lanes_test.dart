@@ -2,6 +2,7 @@
 // event (list order), dots on the left edge of their day.
 import 'dart:math' as math;
 
+import 'package:budget_client/boot/page_stub.dart' as page;
 import 'package:budget_client/data/models.dart';
 import 'package:budget_client/features/timeline/alert_fill.dart';
 import 'package:budget_client/features/timeline/balance_chart.dart';
@@ -516,6 +517,20 @@ void main() {
           'Edit Series',
           'Hide Series',
         ], reason: '$kind');
+        // New opens the editor with Amount focused: a touch on it primes
+        // the phone's number pad inside the tap. Trim does not.
+        Offset centre(String k) => tester.getCenter(find.byKey(ValueKey(k)));
+        final newHere = page.kbHotspots['dot-menu-new'];
+        expect(newHere?.kind, 'decimal');
+        final newAt = centre('dot-menu-new');
+        expect(newHere?.hitArea(newAt.dx, newAt.dy), isNotNull);
+        final trimAt = centre('dot-menu-trim');
+        expect(
+          page.kbHotspots.values.where(
+            (h) => h.hitArea(trimAt.dx, trimAt.dy) != null,
+          ),
+          isEmpty,
+        );
         final hide = find.byKey(const ValueKey('dot-menu-hide'));
         expect(
           find.descendant(of: hide, matching: find.byIcon(eventShownIcon)),

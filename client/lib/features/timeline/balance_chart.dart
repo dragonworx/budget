@@ -4650,25 +4650,30 @@ class _BalanceChartState extends State<BalanceChart>
       IconData icon,
       String label,
       int v,
-      VoidCallback? run,
-    ) => PopupMenuItem<int>(
+      VoidCallback? run, {
+      bool opensNewEvent = false,
+    }) => PopupMenuItem<int>(
       key: ValueKey(key),
       value: v,
       enabled: run != null,
       height: itemH,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            icon,
-            size: 18,
-            color: run != null ? AppTheme.accent : AppTheme.textMuted,
-          ),
-          const SizedBox(width: 10),
-          Flexible(
-            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
-        ],
+      child: _newEventHotspot(
+        key,
+        enabled: opensNewEvent && run != null,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: run != null ? AppTheme.accent : AppTheme.textMuted,
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
       ),
     );
     _rowMenuOpen = true;
@@ -4705,6 +4710,7 @@ class _BalanceChartState extends State<BalanceChart>
           'New Event From Here',
           0,
           newHere,
+          opensNewEvent: true,
         ),
         item(
           'dot-menu-trim',
@@ -4758,6 +4764,7 @@ class _BalanceChartState extends State<BalanceChart>
           Icons.add_rounded,
           'New',
           () => widget.onNewOnDay?.call(day),
+          opensNewEvent: true,
         ),
       );
     }
@@ -4808,6 +4815,23 @@ class _BalanceChartState extends State<BalanceChart>
 
   /// Width of the ⋮ button: a 44px touch target, a compact one for mice.
   double get _menuButtonWidth => _touchUi ? 44 : 28;
+
+  /// A menu item that opens a new event's editor: a full-width keyboard
+  /// hotspot, so the tap itself focuses the keyboard proxy and phones
+  /// (iOS above all) raise the number pad for Amount. The menu pops and
+  /// the editor opens only after the tap, too late to raise it there.
+  Widget _newEventHotspot(
+    String id, {
+    required bool enabled,
+    required Widget child,
+  }) {
+    if (!enabled) return child;
+    return KbHotspot(
+      id: id,
+      kind: 'decimal',
+      child: SizedBox(width: double.infinity, child: child),
+    );
+  }
 
   /// The row's ⋮: opens its menu; only a picked item acts.
   Widget _rowMenuButton(String id, String name, List<_RowAction> actions) {
@@ -4861,19 +4885,23 @@ class _BalanceChartState extends State<BalanceChart>
             key: ValueKey(a.key),
             value: i,
             height: _touchUi ? 44 : 36,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(a.icon, size: 18, color: AppTheme.accent),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Text(
-                    a.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            child: _newEventHotspot(
+              a.key,
+              enabled: a.opensNewEvent,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(a.icon, size: 18, color: AppTheme.accent),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      a.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
       ],
@@ -9400,7 +9428,17 @@ class _Dot {
 
 /// One entry of a popup row's ⋮ menu.
 class _RowAction {
-  const _RowAction(this.key, this.icon, this.label, this.run);
+  const _RowAction(
+    this.key,
+    this.icon,
+    this.label,
+    this.run, {
+    this.opensNewEvent = false,
+  });
+
+  /// Opens a new event's editor (Amount focused): the item is a keyboard
+  /// hotspot so phones raise the number pad inside the tap.
+  final bool opensNewEvent;
   final String key;
   final IconData icon;
   final String label;

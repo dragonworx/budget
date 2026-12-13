@@ -20,6 +20,7 @@ import '../../widgets/after_transition.dart';
 import '../../widgets/app_dialog.dart';
 import '../../boot/page_stub.dart'
     if (dart.library.js_interop) '../../boot/page_web.dart';
+import '../../boot/kb_hotspot.dart';
 import '../../boot/soft_keyboard.dart';
 
 /// Random generator for a new category's default colour (tests set it).
@@ -1949,47 +1950,56 @@ class CategoryPicker extends ConsumerWidget {
       // plain text for viewers.
       final loading = async.isLoading && async.valueOrNull == null;
       final create = enabled && !loading;
-      field = Semantics(
-        button: create,
-        label: 'Category',
-        child: InkWell(
-          key: ValueKey(
-            create ? 'editor-create-category' : 'editor-category-empty',
+      final Widget prompt = InkWell(
+        key: ValueKey(
+          create ? 'editor-create-category' : 'editor-category-empty',
+        ),
+        borderRadius: BorderRadius.circular(12),
+        onTap: create ? onCreate : null,
+        child: InputDecorator(
+          decoration: InputDecoration(
+            labelText: 'Category',
+            enabled: create,
+            suffixIcon: loading
+                ? const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : create
+                ? const Icon(Icons.add_rounded)
+                : null,
+            error: _error(theme),
           ),
-          borderRadius: BorderRadius.circular(12),
-          onTap: create ? onCreate : null,
-          child: InputDecorator(
-            decoration: InputDecoration(
-              labelText: 'Category',
-              enabled: create,
-              suffixIcon: loading
-                  ? const Padding(
-                      padding: EdgeInsets.all(14),
-                      child: SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  : create
-                  ? const Icon(Icons.add_rounded)
-                  : null,
-              error: _error(theme),
-            ),
-            child: Text(
-              loading
-                  ? 'Loading…'
-                  : create
-                  ? 'Create a category'
-                  : 'No categories yet',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: create ? AppTheme.accent : AppTheme.textFaint,
-              ),
+          child: Text(
+            loading
+                ? 'Loading…'
+                : create
+                ? 'Create a category'
+                : 'No categories yet',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyLarge?.copyWith(
+              color: create ? AppTheme.accent : AppTheme.textFaint,
             ),
           ),
         ),
+      );
+      field = Semantics(
+        button: create,
+        label: 'Category',
+        // Opens the create dialog's Name field: focus the keyboard proxy
+        // inside the tap so phones (iOS above all) raise the keyboard.
+        child: create
+            ? KbHotspot(
+                id: 'editor-create-category',
+                kind: 'text',
+                child: prompt,
+              )
+            : prompt,
       );
     } else {
       final favIds =
@@ -2025,6 +2035,7 @@ class CategoryPicker extends ConsumerWidget {
                 icon: Icons.add_rounded,
                 label: 'Create category',
                 onPressed: onCreate,
+                kbHotspotId: 'editor-create-category-item',
               )
             : null,
       );

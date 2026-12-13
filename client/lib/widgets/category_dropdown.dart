@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../boot/kb_hotspot.dart';
 import '../data/category_tree.dart';
 import '../data/models.dart';
 import '../features/timeline/stack_lanes.dart' show colorFromHex;
@@ -15,12 +16,19 @@ class CategoryDropdownAction {
     required this.icon,
     required this.label,
     required this.onPressed,
+    this.kbHotspotId,
   });
 
   final Key key;
   final IconData icon;
   final String label;
   final VoidCallback onPressed;
+
+  /// Set when the row opens a dialog with a text field: the row is then
+  /// a keyboard hotspot (text) under this id, so phones raise the
+  /// keyboard inside the tap. The menu item acts a frame later, after
+  /// the menu closes: too late for iOS.
+  final String? kbHotspotId;
 }
 
 /// The full-width category drop-down shared by the Events list filter and
@@ -748,27 +756,30 @@ class _CategoryDropdownState extends State<CategoryDropdown> {
     }
     if (footer != null) {
       widgets.add(const Divider(height: 9));
-      widgets.add(
-        SizedBox(
-          width: width,
-          child: MenuItemButton(
-            key: footer.key,
-            focusNode: widgets.isEmpty ? _focusItem : null,
-            style: _style,
-            leadingIcon: Icon(footer.icon, size: 18),
-            onPressed: () {
-              _holdMenu = false;
-              _menu.close();
-              footer.onPressed();
-            },
-            child: Text(
-              footer.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
+      final hotspotId = footer.kbHotspotId;
+      Widget row = SizedBox(
+        width: width,
+        child: MenuItemButton(
+          key: footer.key,
+          focusNode: widgets.isEmpty ? _focusItem : null,
+          style: _style,
+          leadingIcon: Icon(footer.icon, size: 18),
+          onPressed: () {
+            _holdMenu = false;
+            _menu.close();
+            footer.onPressed();
+          },
+          child: Text(
+            footer.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       );
+      if (hotspotId != null) {
+        row = KbHotspot(id: hotspotId, kind: 'text', child: row);
+      }
+      widgets.add(row);
     }
     return widgets;
   }
