@@ -2,7 +2,6 @@
 // numeric field, and must re-prime the soft keyboard inside the tap so
 // iOS WebKit can raise it again. Tapping a type never saves.
 import 'package:budget_client/boot/page_stub.dart' as page;
-import 'package:budget_client/features/events/event_type_buttons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -216,5 +215,88 @@ void main() {
     expect(amount.hasFocus, isTrue, reason: 'Amount gets focus back');
     expect(page.softKeyboardTargetedHandoffs.last, contains('Amount'));
     expect(events.created, isEmpty);
+  });
+
+  // A field swapped in under the already-focused node (Amount → "Actual
+  // balance" share it) got no focus change, so it never opened a text
+  // connection: it looked focused but typing went nowhere.
+  testWidgets('Debit → Sync → Debit: the swapped-in field accepts typing', (
+    tester,
+  ) async {
+    await pumpEditor(tester, width: 420);
+    expect(tester.testTextInput.hasAnyClients, isTrue);
+
+    await _tapKind(tester, 'sync');
+    await tester.pump(const Duration(milliseconds: 1300));
+    expect(_field(tester, 'editor-sync-balance').focusNode.hasFocus, isTrue);
+    expect(tester.testTextInput.hasAnyClients, isTrue);
+    tester.testTextInput.enterText('1500');
+    await tester.pump();
+    expect(_field(tester, 'editor-sync-balance').controller.text, '1500');
+
+    await _tapKind(tester, 'debit');
+    await tester.pump(const Duration(milliseconds: 1300));
+    expect(_field(tester, 'editor-amount').focusNode.hasFocus, isTrue);
+    expect(tester.testTextInput.hasAnyClients, isTrue);
+    tester.testTextInput.enterText('42');
+    await tester.pump();
+    expect(_field(tester, 'editor-amount').controller.text, '42');
+    expect(events.created, isEmpty);
+  });
+
+  // Text typed on the keyboard proxy before the handoff goes to the field
+  // that has focus (it used to always go to the hidden Amount).
+  testWidgets('proxy text lands in the focused field, not always Amount', (
+    tester,
+  ) async {
+    await pumpEditor(tester, width: 420);
+    final handler = page.softKeyboardTextHandler;
+    expect(handler, isNotNull);
+    handler!('12');
+    await tester.pump();
+    expect(_field(tester, 'editor-amount').controller.text, '12');
+
+    await _tapKind(tester, 'sync');
+    await tester.pump(const Duration(milliseconds: 1300));
+    final balance = _field(tester, 'editor-sync-balance').controller.text;
+    page.softKeyboardTextHandler!('${balance}3');
+    await tester.pump();
+    expect(
+      _field(tester, 'editor-sync-balance').controller.text,
+      '${balance}3',
+    );
+
+    final label = _input('editor-label');
+    expect(label, findsNothing, reason: 'a sync has no Label');
+    await _tapKind(tester, 'debit');
+    await tester.pump(const Duration(milliseconds: 1300));
+    final amount = _field(tester, 'editor-amount').controller.text;
+    final labelField = _input('editor-label');
+    await tester.ensureVisible(labelField);
+    await tester.tap(labelField);
+    await tester.pump();
+    page.softKeyboardTextHandler!('Rent');
+    await tester.pump();
+    expect(_field(tester, 'editor-label').controller.text, 'Rent');
+    expect(_field(tester, 'editor-amount').controller.text, amount);
+  });
+
+  // An editor that closes after the next editor's tap started a new
+  // keyboard session must not drop that keyboard.
+  testWidgets('closing an editor releases only its own keyboard session', (
+    tester,
+  ) async {
+    await pumpEditor(tester, width: 420);
+    final released = page.releaseSoftKeyboardCalls;
+    page.startSoftKeyboardSessionForTest();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    expect(page.releaseSoftKeyboardCalls, released);
+
+    await pumpEditor(tester, width: 420);
+    final own = page.releaseSoftKeyboardCalls;
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    expect(page.releaseSoftKeyboardCalls, own + 1);
   });
 }

@@ -20,6 +20,7 @@ import '../../widgets/after_transition.dart';
 import '../../widgets/app_dialog.dart';
 import '../../boot/page_stub.dart'
     if (dart.library.js_interop) '../../boot/page_web.dart';
+import '../../boot/soft_keyboard.dart';
 
 /// Random generator for a new category's default colour (tests set it).
 math.Random? categoryColorRandom;
@@ -136,18 +137,7 @@ class _CreateCategoryDialogState extends ConsumerState<_CreateCategoryDialog> {
     });
   }
 
-  void _focusName() {
-    _focus.requestFocus();
-    setSoftKeyboardTextHandler((text) {
-      if (!mounted) return;
-      if (_name.text == text) return;
-      _name.value = TextEditingValue(
-        text: text,
-        selection: TextSelection.collapsed(offset: text.length),
-      );
-    });
-    handoffSoftKeyboard();
-  }
+  void _focusName() => focusTextField(_focus);
 
   void _focusNameIfIdle() {
     if (!mounted || _focus.hasFocus) return;
@@ -161,7 +151,6 @@ class _CreateCategoryDialogState extends ConsumerState<_CreateCategoryDialog> {
 
   @override
   void dispose() {
-    setSoftKeyboardTextHandler(null);
     _openWait.cancel();
     _name.dispose();
     _focus.dispose();
@@ -393,16 +382,7 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
 
   void _focusNewName() {
     if (!mounted || _editingId != null || !widget.canEdit) return;
-    _newFocus.requestFocus();
-    setSoftKeyboardTextHandler((text) {
-      if (!mounted) return;
-      if (_newName.text == text) return;
-      _newName.value = TextEditingValue(
-        text: text,
-        selection: TextSelection.collapsed(offset: text.length),
-      );
-    });
-    handoffSoftKeyboard();
+    focusTextField(_newFocus);
   }
 
   void _focusNewNameIfIdle() {
@@ -417,7 +397,6 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
 
   @override
   void dispose() {
-    setSoftKeyboardTextHandler(null);
     _openWait.cancel();
     _clearDrag(notify: false);
     _newName.dispose();
@@ -451,8 +430,7 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _editFocus.requestFocus();
-      handoffSoftKeyboard();
+      focusTextField(_editFocus);
     });
   }
 

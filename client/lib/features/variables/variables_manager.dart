@@ -27,6 +27,7 @@ import '../../widgets/app_menu_anchor.dart';
 import '../../widgets/app_dialog.dart';
 import '../../boot/page_stub.dart'
     if (dart.library.js_interop) '../../boot/page_web.dart';
+import '../../boot/soft_keyboard.dart';
 
 /// Opens the variables manager: [streamId] null = my own variables, else
 /// that stream's owner's (read-only unless I own it). [createName]
@@ -336,8 +337,7 @@ class _VariablesManagerState extends ConsumerState<VariablesManager> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      (what == _Edit.name ? _editNameFocus : _editValueFocus).requestFocus();
-      handoffSoftKeyboard();
+      focusTextField(what == _Edit.name ? _editNameFocus : _editValueFocus);
     });
   }
 

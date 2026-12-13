@@ -932,7 +932,9 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
     // keyboard prime (the hidden decimal proxy) so iPhone Chrome
     // does not keep the pad up over the Transactions list. Skipped
     // when New has already opened the editor (_editing != null) in
-    // this frame, so DEV-1 autofocus still gets the prime.
+    // this frame, so DEV-1 autofocus still gets the prime. Only an idle
+    // prime is dropped (never a handoff in progress, never the editing
+    // input of a field elsewhere, e.g. a dialog over a docked list).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _editing != null) return;
       releaseSoftKeyboard();

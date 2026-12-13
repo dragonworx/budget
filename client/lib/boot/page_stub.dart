@@ -59,8 +59,21 @@ int primeSoftKeyboardCalls = 0;
 void primeSoftKeyboard({bool decimal = false, String? via}) =>
     primeSoftKeyboardCalls++;
 
-/// Web: moves that input's focus to Flutter's text-editing field.
-void handoffSoftKeyboard() {}
+/// Tests: the keyboard session (bumped by [startSoftKeyboardSessionForTest]).
+int softKeyboardSession = 0;
+
+/// Tests: simulate a hotspot tap starting a new keyboard session.
+void startSoftKeyboardSessionForTest() => softKeyboardSession++;
+
+/// Tests: how many times a handoff to a Flutter field was requested.
+int handoffSoftKeyboardCalls = 0;
+
+/// Web: moves that input's focus to Flutter's text-editing field. Returns
+/// the keyboard session it belongs to (see [releaseSoftKeyboard]).
+int handoffSoftKeyboard() {
+  handoffSoftKeyboardCalls++;
+  return softKeyboardSession;
+}
 
 /// Tests: simulate a primed proxy whose handoff has not settled yet.
 bool softKeyboardHandoffPendingForTest = false;
@@ -148,11 +161,16 @@ void registerKbHotspot({
 /// Web: drop a previously registered hotspot.
 void unregisterKbHotspot(String id) => kbHotspots.remove(id);
 
-/// Tests: how many times the keyboard proxy was released.
+/// Tests: how many times the keyboard proxy was released (for the current
+/// session, or with no session given).
 int releaseSoftKeyboardCalls = 0;
 
-/// Web: blur the keyboard proxy. No-op in tests.
-void releaseSoftKeyboard() => releaseSoftKeyboardCalls++;
+/// Web: blur the keyboard proxy, for [session] only when given. No-op in
+/// tests besides the counter.
+void releaseSoftKeyboard({int? session}) {
+  if (session != null && session != softKeyboardSession) return;
+  releaseSoftKeyboardCalls++;
+}
 
 /// Tests: taps on Amount that would unstick a blocked primer handoff.
 int softKeyboardFieldPointerCalls = 0;
@@ -201,7 +219,6 @@ class ClipboardReadException implements Exception {
 }
 
 bool get coarsePointer => false;
-
 
 /// Non-web: no browser visual viewport; callers use MediaQuery instead.
 Rect? visualViewportRect() => null;

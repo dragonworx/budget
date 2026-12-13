@@ -13,6 +13,7 @@ import 'package:uuid/uuid.dart';
 import '../../boot/kb_hotspot.dart';
 import '../../boot/page_stub.dart'
     if (dart.library.js_interop) '../../boot/page_web.dart';
+import '../../boot/soft_keyboard.dart';
 
 import '../../data/api_client.dart';
 import '../../data/models.dart';
@@ -580,10 +581,10 @@ class _EventEditorState extends ConsumerState<EventEditor> {
     if (!restore) return;
     _afterKindLayout(() {
       if (!_kindRestoreStillWanted(seq)) return;
-      // Flutter-side focus first, so the generic handoff prefers the
-      // field Flutter is editing.
-      _focusNumericNode();
-      handoffSoftKeyboard();
+      // Flutter-side focus (and a text connection for a field that was
+      // swapped in under the same node) first, so the handoff targets
+      // the field Flutter is editing.
+      _kbSession = focusTextField(_primaryNumericFocus);
       var settled = false;
       void afterHandoff() {
         if (settled) return;
@@ -670,27 +671,24 @@ class _EventEditorState extends ConsumerState<EventEditor> {
     return true;
   }
 
+  /// The keyboard session this editor last handed off in (see
+  /// [focusTextField]); released on dispose unless a newer one (the next
+  /// editor's tap) has started since.
+  int? _kbSession;
+
   /// Opening a new event: focus the primary numeric field and start the
   /// keyboard handoff if that field is in the tree.
   void _focusAmount() {
     if (_readOnly) return;
-    _focusNumericNode();
-    if (_primaryNumericFocus.context != null) handoffSoftKeyboard();
+    if (_primaryNumericFocus.context == null) return;
+    _kbSession = focusTextField(_primaryNumericFocus);
   }
 
+  /// Flutter focus (and a live text connection) on the primary numeric
+  /// field, without starting a new handoff.
   void _focusNumericNode() {
     if (_readOnly) return;
-    final node = _primaryNumericFocus;
-    if (node.context == null) return;
-    if (!node.hasFocus) node.requestFocus();
-    setSoftKeyboardTextHandler((text) {
-      if (!mounted) return;
-      if (_amount.text == text) return;
-      _amount.value = TextEditingValue(
-        text: text,
-        selection: TextSelection.collapsed(offset: text.length),
-      );
-    });
+    focusTextField(_primaryNumericFocus, handoff: false);
   }
 
   /// Everything the form would save, to detect unsaved edits.
@@ -751,11 +749,13 @@ class _EventEditorState extends ConsumerState<EventEditor> {
     _restoreAmountTimer?.cancel();
     _refocusFallbackTimer?.cancel();
     FocusManager.instance.removeListener(_onEditorFocusChange);
-    setSoftKeyboardTextHandler(null);
-    // Drop a leftover primer / focus patch so the next New event can
-    // take Amount again (FAB / date-bubble closes have no list to
-    // call [releaseSoftKeyboard] from).
-    releaseSoftKeyboard();
+    // Drop a leftover primer / focus patch of this editor's own keyboard
+    // session so the next New event can take Amount again (FAB /
+    // date-bubble closes have no list to call [releaseSoftKeyboard]
+    // from). Not a newer session: this editor may still be animating
+    // out while the next one's tap has already raised the keyboard.
+    final session = _kbSession;
+    if (session != null) releaseSoftKeyboard(session: session);
     _amount.dispose();
     _label.dispose();
     _balance.dispose();

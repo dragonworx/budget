@@ -96,8 +96,26 @@ web.HTMLInputElement? _keyboardPrimer;
 Timer? _handoffTimer;
 int _handoffTries = 0;
 bool _primerInstalled = false;
-bool _handoffDone = false;
+
+/// True when there is nothing to hand off: no gesture has focused the
+/// proxy since the last handoff (or release). Starts true, so a
+/// [handoffSoftKeyboard] that nothing primed (desktop, an Edit dialog
+/// opened without a hotspot) never touches Flutter's own focus.
+bool _handoffDone = true;
 bool _handoffRafPending = false;
+
+/// Bumped by every hotspot gesture. An editor remembers the session it
+/// handed off in and releases only that one, so an editor closing late
+/// (its route / switcher still animating out) cannot drop the keyboard
+/// the next editor's tap just raised.
+int _session = 0;
+
+/// The current keyboard session (see [releaseSoftKeyboard]).
+int get softKeyboardSession => _session;
+
+/// Safety net for a hotspot tap that ends up handing off nothing (a
+/// disabled type pill, a tap that opened no editor).
+Timer? _primeSafetyNet;
 bool _focusPatched = false;
 bool _viewFocusBlocked = false;
 String? _armedKind;
@@ -330,6 +348,7 @@ void _installFocusPatch() {
 void _armViewFocusBlock() {
   // A new hotspot gesture always starts a fresh handoff cycle, even
   // if the previous editor left the block armed or `_handoffDone` set.
+  _session++;
   _handoffDone = false;
   _viewFocusBlocked = true;
   web.document.documentElement?.setAttribute('data-kb-block', '1');
@@ -364,14 +383,16 @@ void _applyInputMode(web.Element el, String mode) {
 
 /// Flutter's iOS semantics input is `type=text` and strips `inputmode`
 /// on each update, which would swap the decimal pad for the
-/// alphanumeric keyboard after handoff. Keep the proxy's mode on the
-/// target while it stays focused.
+/// alphanumeric keyboard after handoff. Keep the proxy's mode on that
+/// one target while it stays focused, and stop as soon as focus moves
+/// on: the next field (Label after Amount) has its own keyboard type
+/// and must not inherit the number pad.
 void _lockHandoffInputMode(web.Element el, String mode) {
   _applyInputMode(el, mode);
   _inputModeLock?.cancel();
   _inputModeLock = Timer.periodic(const Duration(milliseconds: 50), (t) {
     final current = web.document.activeElement;
-    if (current == null || !_isFlutterField(current)) {
+    if (current == null || !identical(current, el) || !el.isConnected) {
       t.cancel();
       return;
     }
@@ -406,12 +427,18 @@ void _noteViewport() {
   _viewportAtPrime = (vv?.height ?? web.window.innerHeight).toDouble();
 }
 
+/// The soft keyboard is visibly up: the visual viewport shrank since the
+/// prime, or is already well short of the layout viewport (the keyboard
+/// was up before the prime: a type pill tap while typing, or moving
+/// between fields). Without the second check a prime with the keyboard
+/// already up waited for a shrink that never came, and keystrokes went
+/// to the hidden proxy for the whole fallback delay.
 bool _keyboardIsUp() {
+  final vv = web.window.visualViewport;
+  final now = (vv?.height ?? web.window.innerHeight).toDouble();
   final start = _viewportAtPrime;
-  if (start == null) return false;
-  final now = (web.window.visualViewport?.height ?? web.window.innerHeight)
-      .toDouble();
-  return start - now > 80;
+  if (start != null && start - now > 80) return true;
+  return vv != null && web.window.innerHeight - now > 120;
 }
 
 void _onProxyTyped(String text) {
@@ -493,7 +520,35 @@ void primeSoftKeyboard({bool decimal = false, String? via}) {
   _inputModeLock?.cancel();
   _handoffDone = false;
   _noteViewport();
+  // Re-priming while a field is being edited (a type pill tap): start the
+  // proxy from that field's text, so what is typed before the handoff is
+  // appended to it instead of replacing it.
+  if (!identical(web.document.activeElement, input)) {
+    final active = web.document.activeElement;
+    input.value = active != null && _isFlutterField(active)
+        ? _inputValue(active)
+        : '';
+  }
   input.focus(web.FocusOptions(preventScroll: true));
+  // Normally the editor / dialog that opens starts the handoff within a
+  // frame or two. If nothing does (a disabled pill, a tap that opened
+  // nothing), hand back to whatever Flutter is editing, or give up and
+  // hide the keyboard: never leave the proxy holding focus (and the
+  // focus patch armed) indefinitely.
+  _primeSafetyNet?.cancel();
+  final session = _session;
+  _primeSafetyNet = Timer(const Duration(milliseconds: 600), () {
+    if (session != _session || _handoffDone || _handoffRafPending) return;
+    handoffSoftKeyboard();
+  });
+}
+
+String _inputValue(web.Element el) {
+  if (el.isA<web.HTMLInputElement>()) return (el as web.HTMLInputElement).value;
+  if (el.isA<web.HTMLTextAreaElement>()) {
+    return (el as web.HTMLTextAreaElement).value;
+  }
+  return '';
 }
 
 void _onPrimerBlur() {
@@ -515,10 +570,14 @@ void _onPrimerBlur() {
 /// on every requestFocus; it no-ops when nothing was primed (desktop,
 /// edit views). Until then, typed text is synced into the Dart
 /// controller via [setSoftKeyboardTextHandler].
-void handoffSoftKeyboard() {
-  if (_keyboardPrimer == null) return;
-  if (_handoffDone) return;
-  if (_handoffRafPending) return;
+///
+/// Returns the keyboard session this handoff belongs to, for
+/// [releaseSoftKeyboard].
+int handoffSoftKeyboard() {
+  if (_keyboardPrimer == null) return _session;
+  if (_handoffDone) return _session;
+  if (_handoffRafPending) return _session;
+  _primeSafetyNet?.cancel();
   _handoffRafPending = true;
   _noteViewport();
   if (!_kbViewportHooked) {
@@ -539,13 +598,16 @@ void handoffSoftKeyboard() {
       _handoffRafPending = false;
       return;
     }
-    if (_keyboardIsUp()) {
-      _tryHandoff();
+    _handoffTries++;
+    // Keep polling until a field actually takes focus: the field may
+    // not have its editing input yet on the first ticks (a type switch
+    // that swaps Amount for "Actual balance"), and stopping after one
+    // failed try left the proxy holding focus for good.
+    if (_keyboardIsUp() && _tryHandoff()) {
       t.cancel();
       _handoffRafPending = false;
       return;
     }
-    _handoffTries++;
     // Give the keyboard time to appear; then hand off anyway so
     // desktop / WebKit emulation (no visualViewport shrink) still
     // reaches the Flutter field.
@@ -557,6 +619,7 @@ void handoffSoftKeyboard() {
       _handoffRafPending = false;
     }
   });
+  return _session;
 }
 
 bool _isPrimer(web.Element el) =>
@@ -569,21 +632,27 @@ bool _isSubmitButton(web.Element el) =>
     (el.getAttribute('class') ?? '').split(' ').contains('submitBtn') ||
     el.getAttribute('type') == 'submit';
 
-/// Dormant autofill inputs from a field that was replaced (Debit →
-/// Sync swaps Amount for "Actual balance") are parked at about
-/// -9999,-9999. They are still connected and 16×16, so a handoff could
-/// focus one: no keyboard, and the visible field looks unfocused.
-bool _isParkedOffScreen(web.Element el) {
-  final r = (el as web.HTMLElement).getBoundingClientRect();
-  final vw = web.window.innerWidth.toDouble();
-  final vh = web.window.innerHeight.toDouble();
-  return r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh;
+/// Dormant autofill inputs from a field that was closed or replaced
+/// (Debit → Sync swaps Amount for "Actual balance"): Flutter keeps them
+/// in the DOM for autofill but parks them with an inline `top` / `left`
+/// of -9999px. They are still connected, so a handoff could focus one:
+/// no keyboard, and the visible field looks unfocused.
+///
+/// Only that inline style marks them. The live editing input on iOS is
+/// *also* off screen until it is focused (Flutter moves it there with a
+/// `transform` and places it 100ms after its `focus` event), so a
+/// bounding-box test would reject exactly the field the handoff is for:
+/// with Flutter's own focus() held back by the patch it never moves, and
+/// the proxy kept the keyboard for good.
+bool _isDormant(web.Element el) {
+  final st = (el as web.HTMLElement).style;
+  return st.top == '-9999px' || st.left == '-9999px';
 }
 
 bool _isFlutterField(web.Element el) {
   if (_isPrimer(el)) return false;
   if (_isSubmitButton(el)) return false;
-  if (_isParkedOffScreen(el)) return false;
+  if (_isDormant(el)) return false;
   if (el.getAttribute('data-semantics-role') == 'text-field') return true;
   final cls = el.getAttribute('class') ?? '';
   if (cls.contains('flt-text-editing')) return true;
@@ -595,8 +664,8 @@ bool _isFlutterField(web.Element el) {
   return false;
 }
 
-/// Flutter text-editing inputs, excluding the primer and fields marked
-/// stale after a previous editor closed.
+/// Flutter text-editing inputs, excluding the primer, autofill submit
+/// buttons and dormant inputs of closed fields.
 Iterable<web.Element> _flutterFields() sync* {
   final list = web.document.querySelectorAll(_flutterInputSelector);
   for (var i = 0; i < list.length; i++) {
@@ -604,9 +673,8 @@ Iterable<web.Element> _flutterFields() sync* {
     if (node == null || node.nodeName == '#text') continue;
     final el = node as web.Element;
     if (_isPrimer(el)) continue;
-    if (el.getAttribute('data-kb-stale') == '1') continue;
     if (_isSubmitButton(el)) continue;
-    if (_isParkedOffScreen(el)) continue;
+    if (_isDormant(el)) continue;
     yield el;
   }
 }
@@ -657,13 +725,9 @@ bool _isLiveEditingField(web.Element el) {
   return false;
 }
 
-bool _isCandidateHandoffTarget(
-  web.Element el, {
-  bool requireMode = false,
-}) {
+bool _isCandidateHandoffTarget(web.Element el, {bool requireMode = false}) {
   if (!el.isConnected) return false;
   if (el.getAttribute('disabled') != null) return false;
-  if (el.getAttribute('data-kb-stale') == '1') return false;
   if (requireMode) {
     final want = _keyboardPrimer?.inputMode ?? '';
     if (want.isNotEmpty && (el as web.HTMLElement).inputMode != want) {
@@ -697,9 +761,7 @@ bool _prepareHandoffTarget(web.Element el) {
 bool _tryHandoff({bool lastResort = false}) {
   if (_handoffDone || _keyboardPrimer == null) return true;
   final active = web.document.activeElement;
-  if (active != null &&
-      _isFlutterField(active) &&
-      active.getAttribute('data-kb-stale') != '1') {
+  if (active != null && _isFlutterField(active)) {
     final mode = _keyboardPrimer?.inputMode ?? '';
     if (mode.isNotEmpty) _lockHandoffInputMode(active, mode);
     scheduleMicrotask(_dropPrimer);
@@ -717,13 +779,16 @@ bool _tryHandoff({bool lastResort = false}) {
     web.document.documentElement?.setAttribute('data-kb-block', 'handoff');
     (next as web.HTMLElement).focus(web.FocusOptions(preventScroll: true));
     final now = web.document.activeElement;
-    if (now != null &&
-        _isFlutterField(now) &&
-        now.getAttribute('data-kb-stale') != '1') {
+    if (now != null && _isFlutterField(now)) {
       if (mode.isNotEmpty) _lockHandoffInputMode(now, mode);
       scheduleMicrotask(_dropPrimer);
       return true;
     }
+  }
+  // Nothing took focus: put the patch back as it was, so Flutter's own
+  // focus() calls stay held until the next try.
+  if (_viewFocusBlocked) {
+    web.document.documentElement?.setAttribute('data-kb-block', '1');
   }
   return false;
 }
@@ -746,8 +811,10 @@ web.Element? _fieldOverlapping(
     if (!_isCandidateHandoffTarget(el)) continue;
     final r = (el as web.HTMLElement).getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) continue;
-    final ox = math.min(right, r.right.toDouble()) - math.max(left, r.left.toDouble());
-    final oy = math.min(bottom, r.bottom.toDouble()) - math.max(top, r.top.toDouble());
+    final ox =
+        math.min(right, r.right.toDouble()) - math.max(left, r.left.toDouble());
+    final oy =
+        math.min(bottom, r.bottom.toDouble()) - math.max(top, r.top.toDouble());
     if (ox <= 0 || oy <= 0) continue;
     final area = ox * oy;
     if (area > bestArea) {
@@ -758,8 +825,11 @@ web.Element? _fieldOverlapping(
   return best;
 }
 
-String _ariaFirstLine(web.Element el) =>
-    (el.getAttribute('aria-label') ?? '').split('\n').first.trim().toLowerCase();
+String _ariaFirstLine(web.Element el) => (el.getAttribute('aria-label') ?? '')
+    .split('\n')
+    .first
+    .trim()
+    .toLowerCase();
 
 /// Hand the keyboard to the Flutter field whose label starts with one of
 /// [labels] (checked in order), e.g. "Amount borrowed" on a Loan where
@@ -799,7 +869,9 @@ bool handoffSoftKeyboardToField(
   if (target == null) return false;
   final active = web.document.activeElement;
   if (identical(active, target)) {
-    if (_keyboardPrimer != null && !_handoffDone) scheduleMicrotask(_dropPrimer);
+    if (_keyboardPrimer != null && !_handoffDone) {
+      scheduleMicrotask(_dropPrimer);
+    }
     return true;
   }
   final mode = _keyboardPrimer?.inputMode ?? '';
@@ -856,6 +928,7 @@ void _notifyHandoffSettled() {
 void _dropPrimer() {
   _handoffTimer?.cancel();
   _handoffTimer = null;
+  _primeSafetyNet?.cancel();
   _handoffDone = true;
   _disarmViewFocusBlock();
   final input = _keyboardPrimer;
@@ -867,36 +940,30 @@ void _dropPrimer() {
   _notifyHandoffSettled();
 }
 
-/// Drop a primed proxy so the iOS keyboard hides. Used when the
-/// Transactions list (or any view with no text field) is shown, so a
-/// leftover or mistaken prime cannot leave the decimal pad up.
-///
-/// Disarms the focus patch first: while `data-kb-block` is set, the
-/// patched `blur()` on the proxy is a no-op.
-/// Drop the focus patch without marking the handoff complete, so a
-/// later `_tryHandoff` (or a tap on Amount) can still take the field.
+/// No Flutter field took the keyboard in time: drop the focus patch and
+/// hide the keyboard rather than leave it up over nothing (typing into an
+/// invisible proxy). A later tap on a field focuses it directly.
 void _abandonHandoff() {
   _handoffTimer?.cancel();
   _handoffTimer = null;
+  _primeSafetyNet?.cancel();
   _handoffRafPending = false;
+  _handoffDone = true;
   _disarmViewFocusBlock();
+  _blurPrimerIfFocused();
   _notifyHandoffSettled();
 }
 
-/// Hide leftover Flutter editing inputs from a closed editor so they
-/// cannot swallow taps or win the next handoff.
-void _neutralizeStaleEditingInputs() {
-  final list = web.document.querySelectorAll(_flutterInputSelector);
-  for (var i = 0; i < list.length; i++) {
-    final node = list.item(i);
-    if (node == null || node.nodeName == '#text') continue;
-    final el = node as web.Element;
-    if (_isPrimer(el)) continue;
-    el.setAttribute('data-kb-stale', '1');
-    final he = el as web.HTMLElement;
-    he.style.pointerEvents = 'none';
-    he.blur();
-  }
+/// Blur the proxy if it holds focus (the focus patch must already be
+/// disarmed: while it is armed the patched `blur()` on the proxy is a
+/// no-op) and swap in a fresh one for the next gesture.
+void _blurPrimerIfFocused() {
+  final input = _keyboardPrimer;
+  if (input == null) return;
+  input.value = '';
+  if (!identical(web.document.activeElement, input)) return;
+  input.blur();
+  _recyclePrimer();
 }
 
 /// Replace the standing proxy with a fresh, already-laid-out input so
@@ -934,20 +1001,39 @@ void flushSoftKeyboard() {
   (active as web.HTMLElement).blur();
 }
 
-void releaseSoftKeyboard() {
+/// Drop a primed proxy (and its focus patch) so the keyboard hides when
+/// a view with nothing to type into is shown, or an editor closes.
+///
+/// [session] (from [handoffSoftKeyboard] / [softKeyboardSession]): only
+/// release that keyboard session. An editor that is still animating out
+/// when the user has already tapped New elsewhere must not drop the new
+/// editor's keyboard. Without [session] (the Transactions list) only an
+/// idle prime is dropped, never a handoff in progress.
+///
+/// Never blurs Flutter's own editing input: that would close the text
+/// connection of whatever field is being edited (a dialog over the
+/// list, the next editor).
+void releaseSoftKeyboard({int? session}) {
+  if (session != null) {
+    if (session != _session) return;
+  } else if (_handoffRafPending) {
+    return;
+  }
+  if (_handoffDone && !_viewFocusBlocked) {
+    // Nothing primed: just make sure no stray proxy keeps the keyboard.
+    if (identical(web.document.activeElement, _keyboardPrimer)) {
+      _blurPrimerIfFocused();
+    }
+    return;
+  }
   _handoffTimer?.cancel();
   _handoffTimer = null;
+  _primeSafetyNet?.cancel();
   _inputModeLock?.cancel();
   _handoffRafPending = false;
   _handoffDone = true;
   _disarmViewFocusBlock();
-  _neutralizeStaleEditingInputs();
-  final input = _keyboardPrimer;
-  if (input != null) {
-    input.value = '';
-    input.blur();
-  }
-  _recyclePrimer();
+  _blurPrimerIfFocused();
   _notifyHandoffSettled();
 }
 
@@ -988,7 +1074,6 @@ class ClipboardReadException implements Exception {
 
 /// The primary pointer is a finger (phones, tablets).
 bool get coarsePointer => web.window.matchMedia('(pointer: coarse)').matches;
-
 
 /// The browser's visible area in CSS pixels, including [VisualViewport.offsetLeft]
 /// / [VisualViewport.offsetTop] when iOS chrome or a scroll insets the layout

@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 
 import '../boot/page_stub.dart'
     if (dart.library.js_interop) '../boot/page_web.dart';
+import '../boot/soft_keyboard.dart';
 import '../data/models.dart';
 import 'after_transition.dart';
 import 'app_dialog.dart';
@@ -153,16 +154,7 @@ class _StreamDialogState extends State<StreamDialog> {
     // focus inside it (a closing menu restores its own focus).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _nameFocus.requestFocus();
-      setSoftKeyboardTextHandler((text) {
-        if (!mounted) return;
-        if (_name.text == text) return;
-        _name.value = TextEditingValue(
-          text: text,
-          selection: TextSelection.collapsed(offset: text.length),
-        );
-      });
-      handoffSoftKeyboard();
+      focusTextField(_nameFocus);
       _openWait.schedule(context, _focusNameIfIdle);
     });
   }
@@ -176,23 +168,11 @@ class _StreamDialogState extends State<StreamDialog> {
     final inDialog =
         ctx != null &&
         ctx.findAncestorStateOfType<_StreamDialogState>() == this;
-    if (!inDialog) {
-      _nameFocus.requestFocus();
-      setSoftKeyboardTextHandler((text) {
-        if (!mounted) return;
-        if (_name.text == text) return;
-        _name.value = TextEditingValue(
-          text: text,
-          selection: TextSelection.collapsed(offset: text.length),
-        );
-      });
-      handoffSoftKeyboard();
-    }
+    if (!inDialog) focusTextField(_nameFocus);
   }
 
   @override
   void dispose() {
-    setSoftKeyboardTextHandler(null);
     _openWait.cancel();
     _nameFocus.dispose();
     _name.dispose();
