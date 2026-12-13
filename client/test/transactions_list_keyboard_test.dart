@@ -25,7 +25,7 @@ void main() {
     page.softKeyboardFieldPointerCalls = 0;
   });
 
-  testWidgets('a hotspot covered by an overlay is unregistered', (
+  testWidgets('a touch on a hotspot covered by an overlay does not prime', (
     tester,
   ) async {
     final covered = ValueNotifier(false);
@@ -57,32 +57,73 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(page.kbHotspots.containsKey('under'), isTrue);
+    expect(_touchPrimes(tester, 'under'), isTrue);
 
     covered.value = true;
     await tester.pump();
-    expect(page.kbHotspots.containsKey('under'), isFalse);
+    expect(_touchPrimes(tester, 'under'), isFalse);
 
     covered.value = false;
     await tester.pump();
-    expect(page.kbHotspots.containsKey('under'), isTrue);
+    expect(_touchPrimes(tester, 'under'), isTrue);
   });
 
-  testWidgets('opening the Transactions overlay unregisters the timeline FAB; '
+  testWidgets('a hotspot in a scrolled list answers for where it is now', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListView(
+            controller: scroll,
+            children: [
+              const SizedBox(height: 300),
+              KbHotspot(
+                id: 'pill',
+                kind: 'decimal',
+                child: SizedBox(
+                  height: 48,
+                  child: TextButton(onPressed: () {}, child: const Text('x')),
+                ),
+              ),
+              const SizedBox(height: 2000),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final before = tester.getCenter(find.byType(TextButton));
+    expect(_hitsAt('pill', before), isTrue);
+
+    // Scrolling does not repaint list children (each sits behind a
+    // repaint boundary): the old position must stop counting and the
+    // new one must count, with no repaint of the hotspot.
+    scroll.jumpTo(200);
+    await tester.pump();
+    final after = tester.getCenter(find.byType(TextButton));
+    expect(after.dy, closeTo(before.dy - 200, 0.01));
+    expect(_hitsAt('pill', after), isTrue);
+    expect(_hitsAt('pill', before), isFalse);
+  });
+
+  testWidgets('opening the Transactions overlay covers the timeline FAB; '
       'taps in the list do not prime the keyboard; New still does', (
     tester,
   ) async {
     await _pumpPhone(tester);
-    expect(page.kbHotspots.containsKey('add-event-fab'), isTrue);
+    expect(_touchPrimes(tester, 'add-event-fab'), isTrue);
 
     await tester.tap(find.byKey(const ValueKey('open-events')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('events-panel-body')), findsOneWidget);
     expect(find.text('Transactions'), findsOneWidget);
-    expect(page.kbHotspots.containsKey('add-event-fab'), isFalse);
-    expect(page.kbHotspots.containsKey('pick-add'), isFalse);
-    expect(page.kbHotspots.containsKey('sel-add'), isFalse);
-    expect(page.kbHotspots.containsKey('panel-new-event'), isTrue);
+    expect(_touchPrimes(tester, 'add-event-fab'), isFalse);
+    expect(_touchPrimes(tester, 'pick-add'), isFalse);
+    expect(_touchPrimes(tester, 'sel-add'), isFalse);
+    expect(_touchPrimes(tester, 'panel-new-event'), isTrue);
 
     final primed = page.primeSoftKeyboardCalls;
     await tester.tap(find.text('Debit'));
@@ -172,6 +213,21 @@ void main() {
       expect(page.softKeyboardFieldPointerCalls, greaterThan(pointers));
     },
   );
+}
+
+/// Whether the web primer would prime for a touch at [point] on hotspot
+/// [id] (asked at touch time, as on a phone).
+bool _hitsAt(String id, Offset point) =>
+    page.kbHotspots[id]?.hitArea(point.dx, point.dy) != null;
+
+/// Whether a touch at the centre of hotspot [id] would prime the keyboard.
+bool _touchPrimes(WidgetTester tester, String id) {
+  final box = find.byWidgetPredicate(
+    (w) => w is KbHotspot && w.id == id,
+    skipOffstage: false,
+  );
+  if (box.evaluate().length != 1) return false;
+  return _hitsAt(id, tester.getCenter(box));
 }
 
 final _now = DateTime.now();

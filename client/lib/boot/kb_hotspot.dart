@@ -4,16 +4,25 @@ import 'package:flutter/widgets.dart';
 
 import 'page_stub.dart' if (dart.library.js_interop) 'page_web.dart' as page;
 
-/// Reports this child's screen rect to the soft-keyboard primer so a
-/// capture-phase touchend can focus the proxy without waiting for Dart
-/// `onTap` (and without walking event.target, which on a real iPhone is
-/// the Flutter glass pane, not a labelled semantics node).
+/// Lets the soft-keyboard primer tell, inside a capture-phase touch,
+/// whether the touch lands on this child, so it can focus the proxy
+/// without waiting for Dart `onTap` (and without walking event.target,
+/// which on a real iPhone is the Flutter glass pane, not a labelled
+/// semantics node).
 ///
-/// A hotspot covered by another route (the Transactions overlay over the
-/// timeline FAB, for example) is unregistered: the primer hit-tests raw
-/// screen rects and cannot see Flutter z-order, so a tap on the list
-/// that happens to sit over the FAB would otherwise raise the decimal
-/// pad with nothing to type into.
+/// The answer is worked out at touch time from the current layout, not
+/// from a rect saved when this box last painted. A saved rect went
+/// stale: a scrolled list (each child sits behind a repaint boundary,
+/// so scrolling never repaints it) or a route pushed on top (which
+/// does not repaint the one below) left the old rect behind. Taps on
+/// the moved control then missed (no keyboard on iOS), and taps where
+/// it used to be raised the number pad for nothing.
+///
+/// A touch only counts if it would reach this child: a hotspot covered
+/// by another route (the Transactions overlay over the timeline FAB,
+/// for example) never primes, since the primer cannot see Flutter
+/// z-order and a tap on the list over the FAB would otherwise raise
+/// the decimal pad with nothing to type into.
 class KbHotspot extends SingleChildRenderObjectWidget {
   const KbHotspot({
     super.key,
@@ -45,6 +54,9 @@ class RenderKbHotspot extends RenderProxyBox {
   RenderKbHotspot({required String id, required String kind})
     : _id = id,
       _kind = kind;
+
+  /// Touch slop around the box, in logical pixels.
+  static const double touchSlop = 12;
 
   String _id;
   String get id => _id;
@@ -79,38 +91,43 @@ class RenderKbHotspot extends RenderProxyBox {
       page.unregisterKbHotspot(_id);
       return;
     }
-    if (_isOccluded()) {
-      page.unregisterKbHotspot(_id);
-      return;
-    }
-    final origin = localToGlobal(Offset.zero);
-    page.registerKbHotspot(
-      id: _id,
-      left: origin.dx,
-      top: origin.dy,
-      width: size.width,
-      height: size.height,
-      kind: _kind,
-    );
+    page.registerKbHotspot(id: _id, kind: _kind, hitArea: hitArea);
   }
 
-  /// True when a later route / overlay would win a tap at our centre.
-  bool _isOccluded() {
-    RenderView? view;
-    for (RenderObject? n = this; n != null; n = n.parent) {
-      if (n is RenderView) {
-        view = n;
-        break;
-      }
-    }
-    if (view == null) return false;
+  /// This box's on-screen area if a touch at view point ([x], [y])
+  /// would land on it now, else null.
+  ///
+  /// The point must be within the box (plus [touchSlop]), and the
+  /// front-most thing a hit test finds there must be this box, inside
+  /// it, or one of its ancestors (the padding of the button it labels,
+  /// say). Anything else in front (an overlay, a barrier, a
+  /// neighbouring control) means the touch is not ours.
+  double? hitArea(double x, double y) {
+    if (!attached || !hasSize || size.isEmpty) return null;
+    final rect = MatrixUtils.transformRect(
+      getTransformTo(null),
+      Offset.zero & size,
+    );
+    final point = Offset(x, y);
+    if (!rect.inflate(touchSlop).contains(point)) return null;
+    final view = _view();
+    if (view == null) return null;
     final result = BoxHitTestResult();
-    view.hitTest(result, position: localToGlobal(size.center(Offset.zero)));
+    view.hitTest(result, position: point);
     for (final entry in result.path) {
-      final t = entry.target;
-      if (t is RenderObject && _isOrUnder(t, this)) return false;
+      final target = entry.target;
+      if (target is! RenderObject) continue;
+      final ours = _isOrUnder(target, this) || _isOrUnder(this, target);
+      return ours ? rect.width * rect.height : null;
     }
-    return true;
+    return null;
+  }
+
+  RenderView? _view() {
+    for (RenderObject? n = this; n != null; n = n.parent) {
+      if (n is RenderView) return n;
+    }
+    return null;
   }
 
   static bool _isOrUnder(RenderObject node, RenderObject ancestor) {

@@ -211,62 +211,39 @@ void _listen(String type, {bool prime = false, bool armOnly = false}) {
 }
 
 class _KbHotspot {
-  _KbHotspot({
-    required this.id,
-    required this.left,
-    required this.top,
-    required this.width,
-    required this.height,
-    required this.kind,
-  });
+  _KbHotspot({required this.kind, required this.hitArea});
 
-  final String id;
-  final double left;
-  final double top;
-  final double width;
-  final double height;
   final String kind;
 
-  bool contains(double x, double y, {double pad = 12}) =>
-      x >= left - pad &&
-      x <= left + width + pad &&
-      y >= top - pad &&
-      y <= top + height + pad;
+  /// The hotspot's area if a touch at a view point lands on it now,
+  /// else null. See `RenderKbHotspot.hitArea`.
+  final double? Function(double x, double y) hitArea;
 }
 
-/// Screen rect of a New event / New stream / FAB / day-add control.
-/// The capture listener hit-tests the touch against these rects so it
-/// can focus the proxy inside the gesture, without waiting for Dart
-/// onTap and without walking event.target (on a real iPhone that is
-/// the Flutter glass pane, not a labelled semantics node).
+/// A New event / New stream / FAB / day-add control. The capture
+/// listener asks each one, at touch time, whether the touch lands on it,
+/// so it can focus the proxy inside the gesture, without waiting for
+/// Dart onTap and without walking event.target (on a real iPhone that
+/// is the Flutter glass pane, not a labelled semantics node).
 void registerKbHotspot({
   required String id,
-  required double left,
-  required double top,
-  required double width,
-  required double height,
   required String kind,
+  required double? Function(double x, double y) hitArea,
 }) {
-  _hotspots[id] = _KbHotspot(
-    id: id,
-    left: left,
-    top: top,
-    width: width,
-    height: height,
-    kind: kind,
-  );
+  _hotspots[id] = _KbHotspot(kind: kind, hitArea: hitArea);
 }
 
 void unregisterKbHotspot(String id) {
   _hotspots.remove(id);
 }
 
+/// The smallest hotspot the touch at ([x], [y]) lands on, if any.
 _KbHotspot? _hitHotspot(double x, double y) {
   _KbHotspot? best;
   var bestArea = double.infinity;
   for (final h in _hotspots.values) {
-    if (!h.contains(x, y)) continue;
-    final area = h.width * h.height;
+    final area = h.hitArea(x, y);
+    if (area == null) continue;
     if (area < bestArea) {
       best = h;
       bestArea = area;

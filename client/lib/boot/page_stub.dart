@@ -128,34 +128,25 @@ final kbHotspots = <String, KbHotspotReg>{};
 class KbHotspotReg {
   const KbHotspotReg({
     required this.id,
-    required this.left,
-    required this.top,
-    required this.width,
-    required this.height,
     required this.kind,
+    required this.hitArea,
   });
   final String id;
-  final double left, top, width, height;
   final String kind;
+
+  /// The hotspot's area if a touch at a view point lands on it now,
+  /// else null (what the web primer asks at touch time).
+  final double? Function(double x, double y) hitArea;
 }
 
-/// Web: screen rect of a New event / New stream / FAB / day-add control.
+/// Web: a New event / New stream / FAB / day-add control the primer
+/// probes at touch time.
 void registerKbHotspot({
   required String id,
-  required double left,
-  required double top,
-  required double width,
-  required double height,
   required String kind,
+  required double? Function(double x, double y) hitArea,
 }) {
-  kbHotspots[id] = KbHotspotReg(
-    id: id,
-    left: left,
-    top: top,
-    width: width,
-    height: height,
-    kind: kind,
-  );
+  kbHotspots[id] = KbHotspotReg(id: id, kind: kind, hitArea: hitArea);
 }
 
 /// Web: drop a previously registered hotspot.
