@@ -12,6 +12,8 @@ Future<bool> showConfirmDialog(
     context: context,
     builder: (context) {
       return AlertDialog(
+        // A long message scrolls on a short screen or at a large text size.
+        scrollable: true,
         title: Text(title),
         content: Text(message),
         actions: [

@@ -173,12 +173,16 @@ class EventsRangeTotals extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: style?.copyWith(color: AppTheme.textMuted),
           ),
-          Text(
-            text,
-            key: ValueKey(key),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: style?.copyWith(color: color, fontWeight: FontWeight.w700),
+          // A wide figure ("−$3.89M" at a large text size) shrinks to fit
+          // its third of the bar instead of losing its end to an ellipsis.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              text,
+              key: ValueKey(key),
+              maxLines: 1,
+              style: style?.copyWith(color: color, fontWeight: FontWeight.w700),
+            ),
           ),
         ],
       ),

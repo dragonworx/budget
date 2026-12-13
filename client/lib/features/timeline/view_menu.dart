@@ -139,6 +139,14 @@ class _ViewMenuState extends State<ViewMenu> {
   Widget build(BuildContext context) {
     final small = Theme.of(context).textTheme.labelSmall;
     final screen = MediaQuery.sizeOf(context);
+    final menuWidth = (screen.width - 16).clamp(160.0, 360.0).toDouble();
+    // A CheckboxMenuButton lays its label out unbounded, so bound each row
+    // to the menu: its width less the item's padding (12 + 12), the
+    // checkbox (18) and the gap after it (12). Past that the name shrinks.
+    final checkLabel = BoxConstraints(maxWidth: menuWidth - 54);
+    final nameMax = BoxConstraints(
+      maxWidth: (screen.width - 150).clamp(80.0, 220.0),
+    );
     final visible = userVisibleCategories(widget.categories);
     final children = <Widget>[
       // Go to today / seed date: at every width (not header buttons).
@@ -199,36 +207,39 @@ class _ViewMenuState extends State<ViewMenu> {
             closeOnActivate: false,
             value: widget.combined.contains(p.id),
             onChanged: (_) => widget.onToggleStream(p.id),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: p.color,
-                    shape: BoxShape.circle,
+            child: ConstrainedBox(
+              constraints: checkLabel,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: p.color,
+                      shape: BoxShape.circle,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: (screen.width - 150).clamp(80.0, 220.0),
-                  ),
-                  child: Text(
-                    p.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (!p.canEdit) ...[
                   const SizedBox(width: 8),
-                  Text(
-                    'view only',
-                    style: small?.copyWith(color: AppTheme.textFaint),
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: nameMax,
+                      child: Text(
+                        p.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
+                  if (!p.canEdit) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      'view only',
+                      style: small?.copyWith(color: AppTheme.textFaint),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -272,29 +283,32 @@ class _ViewMenuState extends State<ViewMenu> {
                 widget.canEditCategories && widget.onToggleCategory != null
                 ? (_) => widget.onToggleCategory!(c)
                 : null,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: colorFromHex(c.color),
-                    shape: BoxShape.circle,
+            child: ConstrainedBox(
+              constraints: checkLabel,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: colorFromHex(c.color),
+                      shape: BoxShape.circle,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: (screen.width - 150).clamp(80.0, 220.0),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: nameMax,
+                      child: Text(
+                        c.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
-                  child: Text(
-                    c.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -315,10 +329,7 @@ class _ViewMenuState extends State<ViewMenu> {
       controller: _menu,
       style: MenuStyle(
         maximumSize: WidgetStatePropertyAll(
-          Size(
-            (screen.width - 16).clamp(160.0, 360.0).toDouble(),
-            (screen.height * 0.7).clamp(160.0, 560.0).toDouble(),
-          ),
+          Size(menuWidth, (screen.height * 0.7).clamp(160.0, 560.0).toDouble()),
         ),
       ),
       onOpen: () {

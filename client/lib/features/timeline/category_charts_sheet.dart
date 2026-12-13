@@ -321,17 +321,22 @@ class _CategoryChartsViewState extends State<CategoryChartsView> {
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: Align(
         alignment: Alignment.centerLeft,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border.all(color: AppTheme.border),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              seg('charts-side-out', 'Money out', true),
-              seg('charts-side-in', 'Money in', false),
-            ],
+        // Shrinks to fit a narrow sheet at a large text size.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(color: AppTheme.border),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                seg('charts-side-out', 'Money out', true),
+                seg('charts-side-in', 'Money in', false),
+              ],
+            ),
           ),
         ),
       ),
@@ -385,10 +390,13 @@ class _CategoryChartsViewState extends State<CategoryChartsView> {
   Widget _pieChart(List<CategoryBucket> slices, int sideTotal) {
     return LayoutBuilder(
       builder: (context, c) {
+        // The labels are measured and placed at this size, so it carries
+        // the user's text size and the labels are not scaled again.
         final style =
             (Theme.of(context).textTheme.bodySmall ?? const TextStyle())
                 .copyWith(
-                  fontSize: pieLabelFontSize,
+                  fontSize: MediaQuery.textScalerOf(context)
+                      .scale(pieLabelFontSize),
                   height: pieLabelLineHeight,
                   color: AppTheme.textMuted,
                   fontWeight: FontWeight.w500,
@@ -430,6 +438,7 @@ class _CategoryChartsViewState extends State<CategoryChartsView> {
                         lab.text,
                         maxLines: 3,
                         overflow: TextOverflow.visible,
+                        textScaler: TextScaler.noScaling,
                         textAlign: lab.left ? TextAlign.right : TextAlign.left,
                         style: style.copyWith(
                           color: _highlightId == lab.id
@@ -644,10 +653,14 @@ class _ColumnBarChart extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, c) {
+        // The labels are measured and placed at this size, so it carries
+        // the user's text size and the labels are not scaled again.
+        final scaler = MediaQuery.textScalerOf(context);
         final valueStyle = Theme.of(context).textTheme.labelSmall
-            ?.copyWith(color: AppTheme.text, fontSize: 10);
+            ?.copyWith(color: AppTheme.text, fontSize: scaler.scale(10));
         final labelStyle = Theme.of(context).textTheme.labelSmall
-            ?.copyWith(color: AppTheme.textMuted, fontSize: 10);
+            ?.copyWith(color: AppTheme.textMuted, fontSize: scaler.scale(10));
+        final valueWidth = scaler.scale(80);
         final layout = layoutColumnBars(
           viewport: Size(c.maxWidth, c.maxHeight),
           slices: slices,
@@ -700,16 +713,18 @@ class _ColumnBarChart extends StatelessWidget {
                             ),
                           ),
                         ),
+                        // The plot starts below one value line (+ 4).
                         Positioned(
-                          left: b.bar.center.dx - 40,
-                          top: b.bar.top - 16,
-                          width: 80,
-                          height: 16,
+                          left: b.bar.center.dx - valueWidth / 2,
+                          top: b.bar.top - (layout.plot.top - 4),
+                          width: valueWidth,
+                          height: layout.plot.top - 4,
                           child: IgnorePointer(
                             child: Text(
                               b.valueText,
                               maxLines: 1,
                               textAlign: TextAlign.center,
+                              textScaler: TextScaler.noScaling,
                               style: valueStyle,
                             ),
                           ),
@@ -724,6 +739,7 @@ class _ColumnBarChart extends StatelessWidget {
                               child: Text(
                                 b.name,
                                 maxLines: 1,
+                                textScaler: TextScaler.noScaling,
                                 style: labelStyle,
                               ),
                             ),

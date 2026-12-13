@@ -105,22 +105,20 @@ class _UsersTab extends ConsumerWidget {
             key: ValueKey('admin-user-${u.user.email}'),
             contentPadding: const EdgeInsets.symmetric(horizontal: 4),
             leading: RefAvatar(u.user, radius: 18),
-            title: Row(
+            // The tags wrap under the name when they do not fit beside it
+            // (a narrow phone or a large text size).
+            title: Wrap(
+              spacing: 6,
+              runSpacing: 2,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Flexible(
-                  child: Text(
-                    u.user.displayName,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                Text(
+                  u.user.displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                if (u.isAdmin) ...[
-                  const SizedBox(width: 6),
-                  const _Tag('Admin', AppTheme.accent),
-                ],
-                if (u.disabled) ...[
-                  const SizedBox(width: 6),
-                  const _Tag('Disabled', AppTheme.warning),
-                ],
+                if (u.isAdmin) const _Tag('Admin', AppTheme.accent),
+                if (u.disabled) const _Tag('Disabled', AppTheme.warning),
               ],
             ),
             subtitle: Text(

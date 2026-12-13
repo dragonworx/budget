@@ -18,6 +18,8 @@ Future<ConflictChoice?> showConflictDialog(BuildContext context) {
     context: context,
     builder: (context) => AlertDialog(
       key: const ValueKey('conflict-dialog'),
+      // The message scrolls on a short screen or at a large text size.
+      scrollable: true,
       icon: const Icon(Icons.sync_problem_rounded),
       title: const Text('Changed by someone else'),
       content: const SizedBox(

@@ -48,7 +48,11 @@ class DateRangePresetControl extends StatelessWidget {
         final style = Theme.of(context).textTheme.bodyMedium;
         final muted = style?.copyWith(color: AppTheme.textMuted);
         final suffix = dates == null ? '' : '  $dates';
-        final fullW = _textWidth('$label$suffix', style);
+        final fullW = _textWidth(
+          '$label$suffix',
+          style,
+          MediaQuery.textScalerOf(context),
+        );
         final bounded = c.maxWidth.isFinite;
         final show =
             showDates && dates != null && bounded && c.maxWidth >= fullW + 22;
@@ -159,12 +163,18 @@ class DateRangePresetControl extends StatelessWidget {
     return '${fmt.format(start)}–${fmt.format(end)}';
   }
 
-  static double _textWidth(String text, TextStyle? style) {
+  /// Width of [text] as the [Text] will draw it: at the user's text size,
+  /// or a larger size would show dates that do not fit and ellipsize the
+  /// preset's name.
+  static double _textWidth(String text, TextStyle? style, TextScaler scaler) {
     final painter = TextPainter(
       text: TextSpan(text: text, style: style),
       maxLines: 1,
       textDirection: TextDirection.ltr,
+      textScaler: scaler,
     )..layout();
-    return painter.width;
+    final width = painter.width;
+    painter.dispose();
+    return width;
   }
 }

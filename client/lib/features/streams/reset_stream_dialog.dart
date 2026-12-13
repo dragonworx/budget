@@ -46,6 +46,8 @@ Future<bool> showResetStreamDialog(
       final theme = Theme.of(context);
       return AlertDialog(
         key: const ValueKey('reset-stream-dialog'),
+        // A long message scrolls on a short screen or at a large text size.
+        scrollable: true,
         title: const Text('Empty stream?'),
         content: Text(
           resetStreamMessage(

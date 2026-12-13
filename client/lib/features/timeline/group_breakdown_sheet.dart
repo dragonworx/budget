@@ -244,10 +244,12 @@ class _GroupBreakdownViewState extends State<GroupBreakdownView> {
     final b = data.bin;
     final small = theme.textTheme.bodySmall ?? const TextStyle();
     final rowH = touch ? 44.0 : 22.0;
+    // At least [rowH]; taller under a large text size so the figures are
+    // not cut off.
     Widget row(String label, String value, {Color? color, Key? key}) =>
-        SizedBox(
+        ConstrainedBox(
           key: key,
-          height: rowH,
+          constraints: BoxConstraints(minHeight: rowH),
           child: Row(
             children: [
               Expanded(
