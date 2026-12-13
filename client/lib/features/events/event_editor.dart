@@ -1942,10 +1942,21 @@ class _EventEditorState extends ConsumerState<EventEditor> {
             const SizedBox(height: 6),
             SegmentedButton<EndMode>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: EndMode.never, label: Text('Never')),
-                ButtonSegment(value: EndMode.untilDate, label: Text('On date')),
-                ButtonSegment(value: EndMode.count, label: Text('After…')),
+              // Narrow phones / large text: labels shrink, never clip or
+              // wrap (as the loan form's segmented choices).
+              segments: [
+                for (final (mode, label) in const [
+                  (EndMode.never, 'Never'),
+                  (EndMode.untilDate, 'On date'),
+                  (EndMode.count, 'After…'),
+                ])
+                  ButtonSegment(
+                    value: mode,
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(label, maxLines: 1, softWrap: false),
+                    ),
+                  ),
               ],
               selected: {_endMode},
               onSelectionChanged: (value) => setState(() {
@@ -2347,28 +2358,48 @@ class _EventEditorState extends ConsumerState<EventEditor> {
                         onPressed: _saving ? null : _delete,
                         icon: const Icon(Icons.delete_outline_rounded),
                       ),
-              const Spacer(),
-              if (roomy && !_readOnly) ...[
-                Tooltip(
-                  message: 'Ctrl+Enter (⌘+Enter on Mac) saves',
-                  child: Text('Ctrl+Enter', style: theme.textTheme.labelSmall),
+              // Large text on a narrow panel: the group shrinks to fit
+              // rather than pushing Save ▾ off the panel.
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (roomy && !_readOnly) ...[
+                          Tooltip(
+                            message: 'Ctrl+Enter (⌘+Enter on Mac) saves',
+                            child: Text(
+                              'Ctrl+Enter',
+                              style: theme.textTheme.labelSmall,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                        ],
+                        TextButton(
+                          onPressed: _close,
+                          // 320px phones: tighter, so Delete + Cancel +
+                          // Save ▾ fit.
+                          style: narrow
+                              ? TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                )
+                              : null,
+                          child: Text(_readOnly ? 'Close' : 'Cancel'),
+                        ),
+                        if (!_readOnly) ...[
+                          SizedBox(width: narrow ? 4 : 8),
+                          _saveButton(),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-                const SizedBox(width: 10),
-              ],
-              TextButton(
-                onPressed: _close,
-                // 320px phones: tighter, so Delete + Cancel + Save ▾ fit.
-                style: narrow
-                    ? TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                      )
-                    : null,
-                child: Text(_readOnly ? 'Close' : 'Cancel'),
               ),
-              if (!_readOnly) ...[
-                SizedBox(width: narrow ? 4 : 8),
-                _saveButton(),
-              ],
             ],
           );
         },
@@ -2385,6 +2416,7 @@ class _EventEditorState extends ConsumerState<EventEditor> {
       await ref
           .read(eventsProvider(widget.streamId).notifier)
           .setSkip(existing.id, date, skipped: skip);
+      if (!mounted) return;
       setState(() {
         skip ? _skipped.add(date) : _skipped.remove(date);
       });

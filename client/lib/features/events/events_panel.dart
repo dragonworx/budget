@@ -958,14 +958,19 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
               ),
               child: Row(
                 children: [
+                  // Large text on a phone: the title scales down to fit
+                  // beside New ▾ instead of ellipsising ("Transac…").
                   Expanded(
-                    child: Text(
-                      'Transactions',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: narrow
-                          ? theme.textTheme.titleMedium
-                          : theme.textTheme.headlineSmall,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Transactions',
+                        maxLines: 1,
+                        style: narrow
+                            ? theme.textTheme.titleMedium
+                            : theme.textTheme.headlineSmall,
+                      ),
                     ),
                   ),
                   if (_readOnly) ...[
