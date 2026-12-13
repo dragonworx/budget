@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:budget_client/widgets/stream_icon.dart';
 import 'package:budget_client/features/streams/stream_home_layout.dart';
+import 'package:budget_client/features/streams/streams_page.dart';
 import 'package:budget_client/features/timeline/stack_lanes.dart';
 import 'package:budget_client/widgets/app_menu_anchor.dart';
 
@@ -638,6 +639,88 @@ void main() {
       expect(name.overflow, TextOverflow.ellipsis);
     },
   );
+
+  // 320px at ×1.3 is left out: with the test font (much wider than the
+  // app's) the "Streams" title alone is wider than that header.
+  for (final (scale, widths) in const [
+    (1.0, [320.0, 390.0, 430.0, 600.0, 900.0, 1440.0]),
+    (1.3, [390.0, 430.0, 600.0, 1440.0]),
+  ]) {
+    testWidgets('P4: a long seed line drops its year, then ellipsizes, '
+        'instead of overflowing (with and without the alert chip, '
+        'text ×$scale); the card grows with the text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      BudgetStream long(String id, {required bool loan}) => BudgetStream(
+        id: id,
+        ownerId: 'u1',
+        name: loan ? 'Mortgage' : 'Everyday',
+        seedBalance: Decimal.parse('-1234567.89'),
+        seedDate: DateTime(2026, 9, 30),
+        lossThreshold: Decimal.parse('-1500'),
+        hasLoan: loan,
+      );
+      for (final width in widths) {
+        final repo = FakeStreamRepository(
+          streams: [long('loan', loan: true), long('ok', loan: false)],
+          lastStreamId: 'gone',
+        );
+        await _app(tester, repo, size: Size(width, 900), layout: 'grid');
+        expect(tester.takeException(), isNull, reason: '$width');
+        expect(
+          tester.getSize(find.byKey(const ValueKey('stream-card-ok'))).height,
+          closeTo(streamCardExtent(TextScaler.linear(scale)), 0.01),
+          reason: '$width',
+        );
+        for (final id in ['loan', 'ok']) {
+          final meta = find.byKey(ValueKey('stream-card-meta-$id'));
+          final text = tester.widget<Text>(meta);
+          expect(text.data, endsWith(' · 30 Sep'), reason: '$id at $width');
+          expect(text.overflow, TextOverflow.ellipsis);
+          final row = tester.getRect(
+            find.ancestor(of: meta, matching: find.byType(SeedMetaRow)),
+          );
+          expect(
+            tester.getRect(meta).right,
+            lessThanOrEqualTo(row.right + 0.5),
+            reason: '$id at $width',
+          );
+        }
+        // The chip keeps a sliver of the row, so it never disappears.
+        expect(
+          tester
+              .getSize(find.byKey(const ValueKey('stream-card-alert-ok')))
+              .width,
+          greaterThanOrEqualTo(kStreamAlertChipMinWidth),
+          reason: '$width',
+        );
+      }
+    });
+  }
+
+  testWidgets('P4: a seed line that fits keeps its year', (tester) async {
+    final repo = FakeStreamRepository(
+      streams: [
+        BudgetStream(
+          id: 'loan',
+          ownerId: 'u1',
+          name: 'Mortgage',
+          seedBalance: Decimal.zero,
+          seedDate: DateTime(2026, 1, 1),
+          lossThreshold: Decimal.zero,
+          hasLoan: true,
+        ),
+      ],
+      lastStreamId: 'gone',
+    );
+    await _app(tester, repo, size: const Size(1199, 800), layout: 'grid');
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('stream-card-meta-loan')))
+          .data,
+      'Seed \$0 · 1 Jan 2026',
+    );
+  });
 
   testWidgets(
     'P6/P9: grid columns, page padding and gaps follow the breakpoints',

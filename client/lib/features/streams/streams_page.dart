@@ -35,6 +35,25 @@ const double kStreamCardExtent = 112;
 const double kStreamContentMaxWidth = 1280;
 const double kStreamWideMaxWidth = 1600;
 
+/// A grid card's name and subtitle lines: 16px, grown with a larger text
+/// size so the name and its role chip are not cut off. The card's 32px
+/// header holds two of them.
+double streamCardLineExtent(TextScaler scaler) {
+  final line = scaler.scale(16);
+  return line > 16 ? line : 16;
+}
+
+/// The grid card's height: [kStreamCardExtent], plus what the header's two
+/// lines, the balance (22px, height 1) and seed (12px on a 16px line) lines
+/// grow by under a larger text size, so they are not cut off.
+double streamCardExtent(TextScaler scaler) {
+  final grow =
+      (streamCardLineExtent(scaler) - 16) * 2 +
+      (scaler.scale(22) - 22) +
+      (scaler.scale(12) - 12) * 16 / 12;
+  return grow > 0 ? kStreamCardExtent + grow : kStreamCardExtent;
+}
+
 double streamContentMaxWidth(double width) =>
     width >= 1600 ? kStreamWideMaxWidth : kStreamContentMaxWidth;
 
@@ -236,6 +255,7 @@ class _StreamsPageState extends ConsumerState<StreamsPage> {
         final cols = streamGridColumns(size);
         final gap = streamGridGap(size);
         final pad = streamPagePadding(size);
+        final cardExtent = streamCardExtent(MediaQuery.textScalerOf(context));
         final bg = Theme.of(context).scaffoldBackgroundColor;
         final listMode = streamHomeIsList(size.width, _layoutPref);
         final toggle = StreamLayoutToggle(
@@ -308,7 +328,7 @@ class _StreamsPageState extends ConsumerState<StreamsPage> {
           return SliverGrid(
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: cols,
-              mainAxisExtent: kStreamCardExtent,
+              mainAxisExtent: cardExtent,
               crossAxisSpacing: gap,
               mainAxisSpacing: gap,
             ),
@@ -653,7 +673,8 @@ class _StreamCardState extends ConsumerState<_StreamCard> {
     final badges = <Widget>[
       if (!stream.role.isOwner) ...[
         const SizedBox(width: 8),
-        RoleChip(stream.role),
+        // The grid's name line is 16px: a dense chip fits it.
+        RoleChip(stream.role, dense: !widget.listMode),
       ] else if (ownedStreamShared(ref, stream)) ...[
         const SizedBox(width: 8),
         const Tooltip(
@@ -704,22 +725,7 @@ class _StreamCardState extends ConsumerState<_StreamCard> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(child: nameText),
-                        if (badges.isNotEmpty)
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerRight,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: badges,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
+                    _NameBadgesRow(name: nameText, badges: badges),
                     if (chip != null) ...[
                       const SizedBox(height: 4),
                       SizedBox(width: double.infinity, child: chip),
@@ -731,13 +737,18 @@ class _StreamCardState extends ConsumerState<_StreamCard> {
             const SizedBox(width: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 88),
-              child: ExcludeSemantics(
-                child: Text(
-                  balanceText,
-                  style: streamListBalanceStyle(alert: low),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
+              // A wide balance ("-$123,456") shrinks to fit instead of
+              // losing its last digits to an ellipsis.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: ExcludeSemantics(
+                  child: Text(
+                    balanceText,
+                    style: streamListBalanceStyle(alert: low),
+                    maxLines: 1,
+                    textAlign: TextAlign.right,
+                  ),
                 ),
               ),
             ),
@@ -748,13 +759,15 @@ class _StreamCardState extends ConsumerState<_StreamCard> {
       );
     } else {
       menuTop = 0;
+      final line = streamCardLineExtent(MediaQuery.textScalerOf(context));
+      final nameRow = _NameBadgesRow(name: nameText, badges: badges);
       body = Padding(
         padding: EdgeInsets.all(pad),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              height: 32,
+              height: line * 2,
               child: Row(
                 children: [
                   StreamGlyphTile(
@@ -767,26 +780,13 @@ class _StreamCardState extends ConsumerState<_StreamCard> {
                   Expanded(
                     child: ExcludeSemantics(
                       child: subtitle.isEmpty
-                          ? Row(
-                              children: [
-                                Expanded(child: nameText),
-                                ...badges,
-                              ],
-                            )
+                          ? nameRow
                           : Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                SizedBox(height: line, child: nameRow),
                                 SizedBox(
-                                  height: 16,
-                                  child: Row(
-                                    children: [
-                                      Expanded(child: nameText),
-                                      ...badges,
-                                    ],
-                                  ),
-                                ),
-                                SizedBox(
-                                  height: 16,
+                                  height: line,
                                   child: Align(
                                     alignment: Alignment.centerLeft,
                                     child: Text(
@@ -985,6 +985,37 @@ String? offsetIndicator(BudgetStream s) {
   return null;
 }
 
+/// A stream card's name, then its role chip or shared badge at the row's
+/// end. The badges keep their natural width (shrinking to fit in at most
+/// half the row), so the name gets the rest of it instead of a fixed half
+/// and the chip never pushes the row past the card.
+class _NameBadgesRow extends StatelessWidget {
+  const _NameBadgesRow({required this.name, required this.badges});
+
+  final Widget name;
+  final List<Widget> badges;
+
+  @override
+  Widget build(BuildContext context) {
+    if (badges.isEmpty) return Row(children: [Expanded(child: name)]);
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          Expanded(child: name),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Row(mainAxisSize: MainAxisSize.min, children: badges),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// P7: "Streams" and a compact + New on one row; the count is a short
 /// "N streams" beside the title, not a wrapping explainer.
 class _StreamsHeader extends StatelessWidget {
@@ -1003,35 +1034,45 @@ class _StreamsHeader extends StatelessWidget {
       leadingDistribution: TextLeadingDistribution.even,
     );
     final pad = streamPagePadding(MediaQuery.sizeOf(context));
+    // At least 44 tall, taller under a large text size so the title is not
+    // cut off; the title keeps its width first and the count gives way.
     return Padding(
       padding: EdgeInsets.fromLTRB(pad, 6, pad, 6),
-      child: SizedBox(
-        height: 44,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
         child: Row(
           children: [
             Expanded(
-              child: Row(
-                children: [
-                  Text(
-                    'Streams',
-                    key: const ValueKey('streams-title'),
-                    style: titleStyle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (count != null && count! > 0) ...[
-                    const SizedBox(width: 8),
-                    Flexible(
+              child: LayoutBuilder(
+                builder: (context, constraints) => Row(
+                  children: [
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth,
+                      ),
                       child: Text(
-                        _streamCountLabel(count!),
-                        key: const ValueKey('streams-count'),
-                        style: kStreamMetaStyle,
+                        'Streams',
+                        key: const ValueKey('streams-title'),
+                        style: titleStyle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
+                    if (count != null && count! > 0)
+                      Flexible(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: Text(
+                            _streamCountLabel(count!),
+                            key: const ValueKey('streams-count'),
+                            style: kStreamMetaStyle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
                   ],
-                ],
+                ),
               ),
             ),
             if (onNew != null) _CompactNewStreamButton(onPressed: onNew!),

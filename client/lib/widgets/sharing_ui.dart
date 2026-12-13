@@ -35,8 +35,12 @@ class RefAvatar extends StatelessWidget {
 
 /// Small "Viewer" / "Editor" / "Owner" chip.
 class RoleChip extends StatelessWidget {
-  const RoleChip(this.role, {super.key});
+  const RoleChip(this.role, {super.key, this.dense = false});
   final Role role;
+
+  /// A 16px-tall chip (10px label on a 12px line) for a 16px text row,
+  /// such as a grid card's name line, so it is not cut off.
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +51,9 @@ class RoleChip extends StatelessWidget {
     };
     return Container(
       key: ValueKey('role-chip-${role.name}'),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: dense
+          ? const EdgeInsets.symmetric(horizontal: 6, vertical: 1)
+          : const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(6),
@@ -56,7 +62,8 @@ class RoleChip extends StatelessWidget {
       child: Text(
         role.label,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: dense ? 10 : 11,
+          height: dense ? 1.2 : null,
           color: color,
           fontWeight: FontWeight.w600,
         ),

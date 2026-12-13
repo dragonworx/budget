@@ -135,6 +135,10 @@ class StreamGlyphTile extends StatelessWidget {
   }
 }
 
+/// Narrowest the alert chip gets beside a long seed line: its padding
+/// and the 12px bell (its content scales down to fit).
+const double kStreamAlertChipMinWidth = 24;
+
 /// 16dp chip: 12px bell + "Alert < $0". Turns red with the balance when
 /// the threshold is crossed, so the alert never relies on colour alone.
 class StreamAlertChip extends StatelessWidget {
@@ -244,22 +248,37 @@ class _SeedMetaRowState extends State<SeedMetaRow> {
       );
     });
 
-    final text = _dropYear || widget.chip != null ? noYear : withYear;
-    return Row(
-      children: [
-        Text(
-          text,
-          key: widget.metaKey,
-          style: kStreamMetaStyle,
-          maxLines: 1,
-          overflow: TextOverflow.visible,
-          softWrap: false,
-        ),
-        if (widget.chip != null) ...[
-          const SizedBox(width: 8),
-          Expanded(child: widget.chip!),
+    final chip = widget.chip;
+    final text = _dropYear || chip != null ? noYear : withYear;
+    // The seed line keeps its natural width (the chip scales down into
+    // the rest) but is bounded by the row, so a line that does not fit
+    // is ellipsised (and then loses its year) instead of overflowing.
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: math.max(
+                0.0,
+                constraints.maxWidth -
+                    (chip == null ? 0 : 8 + kStreamAlertChipMinWidth),
+              ),
+            ),
+            child: Text(
+              text,
+              key: widget.metaKey,
+              style: kStreamMetaStyle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              softWrap: false,
+            ),
+          ),
+          if (chip != null) ...[
+            const SizedBox(width: 8),
+            Expanded(child: chip),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
