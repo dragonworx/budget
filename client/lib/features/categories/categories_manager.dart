@@ -207,6 +207,8 @@ class _CreateCategoryDialogState extends ConsumerState<_CreateCategoryDialog> {
     final color = _color ??= pickCategoryColor(_list);
     return AlertDialog(
       key: const ValueKey('create-category-dialog'),
+      // Short screens (keyboard up, large text): scroll, don't overflow.
+      scrollable: true,
       title: const Text('Create category'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -901,6 +903,26 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
     bool narrow,
     TextStyle? muted,
   ) {
+    // The description scrolls with the rows once they're loaded: on a
+    // short screen (phone keyboard up, large text) the title and the new
+    // category row stay in view instead of overflowing. [inset]: the
+    // scroll view's own right padding (same text width).
+    Widget description(double inset) => Padding(
+      padding: EdgeInsets.only(right: 8 - inset, bottom: 10),
+      child: Text(
+        key: const ValueKey('categories-description'),
+        !widget.canEdit
+            ? 'View only: you have viewer access. These categories '
+                  'belong to this stream.'
+            : 'These categories belong to this stream. Tap a name to '
+                  'rename a category, or a folder to expand it. Recolour '
+                  'a leaf with its dot. Drag the handle to reorder. More '
+                  'has Move, Delete, and Delete events.',
+        style: muted,
+      ),
+    );
+    final waiting =
+        async.valueOrNull == null && (async.isLoading || async.hasError);
     return Padding(
       key: const ValueKey('categories-manager'),
       padding: EdgeInsets.fromLTRB(narrow ? 12 : 20, 14, narrow ? 4 : 10, 18),
@@ -923,20 +945,7 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
               ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8, bottom: 10),
-            child: Text(
-              key: const ValueKey('categories-description'),
-              !widget.canEdit
-                  ? 'View only: you have viewer access. These categories '
-                        'belong to this stream.'
-                  : 'These categories belong to this stream. Tap a name to '
-                        'rename a category, or a folder to expand it. Recolour '
-                        'a leaf with its dot. Drag the handle to reorder. More '
-                        'has Move, Delete, and Delete events.',
-              style: muted,
-            ),
-          ),
+          if (waiting) description(0),
           if (async.isLoading && async.valueOrNull == null)
             const Padding(
               padding: EdgeInsets.all(24),
@@ -970,15 +979,21 @@ class _CategoriesManagerState extends ConsumerState<CategoriesManager> {
                     : null,
                 padding: const EdgeInsets.only(right: 6, bottom: 4),
                 child: Column(
-                  key: const ValueKey('categories-table'),
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _headerRow(muted, manage),
-                    const Divider(height: 1),
-                    for (final c in list) ...[
-                      _wrapDropCue(c, _row(c, manage, counts)),
-                      const Divider(height: 1),
-                    ],
+                    description(6),
+                    Column(
+                      key: const ValueKey('categories-table'),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _headerRow(muted, manage),
+                        const Divider(height: 1),
+                        for (final c in list) ...[
+                          _wrapDropCue(c, _row(c, manage, counts)),
+                          const Divider(height: 1),
+                        ],
+                      ],
+                    ),
                   ],
                 ),
               ),

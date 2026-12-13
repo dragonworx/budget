@@ -494,11 +494,17 @@ class _ImportDialogState extends ConsumerState<_ImportDialog> {
       ),
       children: [
         cell(
-          Text(
-            _day(item['startDate']),
-            key: ValueKey('import-row-$i-date'),
-            style: style?.merge(strike),
-            softWrap: false,
+          // Narrow phones / large text (the table squeezes this column to
+          // fit): the whole date, a little smaller, not "Wed 21 O".
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              _day(item['startDate']),
+              key: ValueKey('import-row-$i-date'),
+              style: style?.merge(strike),
+              softWrap: false,
+            ),
           ),
         ),
         cell(

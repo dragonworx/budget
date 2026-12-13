@@ -252,6 +252,11 @@ class _LoanSummaryPanelState extends ConsumerState<LoanSummaryPanel> {
         : s.charges.where((c) => c.date == next).firstOrNull;
     final rows = <Widget>[];
     void row(String label, String value, {Key? key, Color? color}) {
+      final text = Text(
+        value,
+        textAlign: TextAlign.right,
+        style: theme.textTheme.bodyMedium?.copyWith(color: color),
+      );
       rows.add(
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
@@ -263,11 +268,15 @@ class _LoanSummaryPanelState extends ConsumerState<LoanSummaryPanel> {
               const SizedBox(width: 8),
               Expanded(
                 flex: 6,
-                child: Text(
-                  value,
-                  textAlign: TextAlign.right,
-                  style: theme.textTheme.bodyMedium?.copyWith(color: color),
-                ),
+                // One word (an amount): a little smaller on a narrow phone
+                // with large text, never split ("$598,765." / "43").
+                child: value.contains(' ')
+                    ? text
+                    : FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: text,
+                      ),
               ),
             ],
           ),

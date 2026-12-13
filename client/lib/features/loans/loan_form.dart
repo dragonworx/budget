@@ -623,6 +623,8 @@ class _LoanFormState extends State<LoanForm> {
           labelText: 'Interest charged',
           helperText: "Interest compounds each time it's charged.",
         ),
+        // Narrow phones / large text: one line with an ellipsis (a wrapped
+        // choice shows only its first line).
         items: const [
           DropdownMenuItem(
             value: ChargeSchedule.monthly,
@@ -630,7 +632,11 @@ class _LoanFormState extends State<LoanForm> {
           ),
           DropdownMenuItem(
             value: ChargeSchedule.onRepaymentDates,
-            child: Text('On each repayment date'),
+            child: Text(
+              'On each repayment date',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ],
         onChanged: ro
@@ -654,13 +660,28 @@ class _LoanFormState extends State<LoanForm> {
           items: [
             DropdownMenuItem(
               value: 'anniversary',
-              child: Text('Loan anniversary (${ordinal(d.start.day)})'),
+              child: Text(
+                'Loan anniversary (${ordinal(d.start.day)})',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
             const DropdownMenuItem(
               value: 'monthEnd',
-              child: Text('Last day of month'),
+              child: Text(
+                'Last day of month',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-            const DropdownMenuItem(value: 'day', child: Text('Day of month…')),
+            const DropdownMenuItem(
+              value: 'day',
+              child: Text(
+                'Day of month…',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
           onChanged: ro
               ? null

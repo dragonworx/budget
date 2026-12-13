@@ -127,6 +127,10 @@ class KeyCap extends StatelessWidget {
 
 /// Opens [child] as a panel sliding in from the right edge (full width on
 /// narrow screens). Esc or a click on the scrim closes it.
+///
+/// Like a Scaffold body, the panel's content ends above the soft keyboard
+/// (its footer and the focused field stay visible); the keyboard inset is
+/// then removed for the content so a Scaffold inside doesn't add it again.
 Future<T?> showSidePanel<T>(
   BuildContext context, {
   required WidgetBuilder builder,
@@ -152,7 +156,16 @@ Future<T?> showSidePanel<T>(
             color: AppTheme.surface,
             shape: const Border(left: BorderSide(color: AppTheme.border)),
             elevation: 12,
-            child: SafeArea(child: Builder(builder: builder)),
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: MediaQuery.removeViewInsets(
+                context: context,
+                removeBottom: true,
+                child: SafeArea(child: Builder(builder: builder)),
+              ),
+            ),
           ),
         ),
       );

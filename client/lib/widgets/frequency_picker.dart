@@ -336,14 +336,20 @@ class _DayChipsState extends State<DayChips> {
               width: 1,
             ),
           ),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.clip,
-            style: TextStyle(
-              fontSize: widget.monthDays ? 13 : 13,
-              fontWeight: on ? FontWeight.w700 : FontWeight.w500,
-              color: on ? Colors.black : null,
+          // Narrow phones / large text: the label shrinks to fit the
+          // chip ("Mon", not a clipped "Mo").
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.clip,
+              style: TextStyle(
+                fontSize: widget.monthDays ? 13 : 13,
+                fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                color: on ? Colors.black : null,
+              ),
             ),
           ),
         ),

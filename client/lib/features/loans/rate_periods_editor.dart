@@ -178,7 +178,12 @@ class _RatePeriodsEditorState extends State<RatePeriodsEditor> {
               ? const Icon(Icons.lock_outline_rounded, size: 16)
               : const Icon(Icons.calendar_month_rounded, size: 18),
         ),
-        child: Text(loanDate(i == 0 ? d.start : p.from), maxLines: 1),
+        // Narrow phones / large text: the whole date, a little smaller.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(loanDate(i == 0 ? d.start : p.from), maxLines: 1),
+        ),
       ),
     );
     final rate = VariableScopeBuilder(
@@ -211,9 +216,20 @@ class _RatePeriodsEditorState extends State<RatePeriodsEditor> {
       initialValue: p.type,
       isExpanded: true,
       decoration: const InputDecoration(labelText: 'Type', isDense: true),
-      items: const [
-        DropdownMenuItem(value: RateType.fixed, child: Text('Fixed')),
-        DropdownMenuItem(value: RateType.variable, child: Text('Variable')),
+      // Narrow phones / large text: the word shrinks rather than clips.
+      items: [
+        for (final (t, label) in const [
+          (RateType.fixed, 'Fixed'),
+          (RateType.variable, 'Variable'),
+        ])
+          DropdownMenuItem(
+            value: t,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(label, maxLines: 1),
+            ),
+          ),
       ],
       onChanged: widget.readOnly
           ? null

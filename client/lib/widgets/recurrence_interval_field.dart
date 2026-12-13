@@ -93,9 +93,11 @@ class RecurrenceIntervalField extends StatelessWidget {
   int? get _typed =>
       _formulaController?.typedInt ?? parseLegacyInt(controller.text);
 
-  /// The most a formula box may take (48..180): the row less "Every",
-  /// − / +, the clear button and the unit dropdown's longest word.
-  double _room(BuildContext context, double row, int n, bool blank) {
+  /// The widths the row needs besides − / + (48 tap targets) and the N box:
+  /// "Every", the unit dropdown with its longest word (at the text scale)
+  /// and the clear button. Not N or blank: the layout mustn't change (and
+  /// the field lose focus) while typing.
+  ({double every, double unit, double clear}) _parts(BuildContext context) {
     final theme = Theme.of(context);
     double measure(String text, TextStyle? style) {
       final painter = TextPainter(
@@ -109,18 +111,18 @@ class RecurrenceIntervalField extends StatelessWidget {
       return w;
     }
 
-    final every = row >= 270
-        ? measure('Every', theme.textTheme.bodyMedium) + 4
-        : 0;
     var unitWord = 0.0;
     for (final u in RecurrenceUnit.values) {
-      final w = measure(recurrenceUnitWord(u, n), theme.textTheme.titleMedium);
+      final w = measure(recurrenceUnitWord(u, 2), theme.textTheme.titleMedium);
       if (w > unitWord) unitWord = w;
     }
-    // Dropdown: 12 + 12 padding, 24 arrow; the 4 gap before it.
-    final unit = unitWord + 48 + 4;
-    final clear = onClear != null && !blank ? 44 : 0;
-    return (row - every - 88 - unit - clear).clamp(48.0, 180.0);
+    return (
+      every: measure('Every', theme.textTheme.bodyMedium) + 4,
+      // Dropdown: 12 start padding, the 48 arrow box and 4 after it; the
+      // 4 gap before it.
+      unit: unitWord + 64 + 4,
+      clear: onClear != null ? 48 : 0,
+    );
   }
 
   void _set(int n) {
@@ -151,10 +153,58 @@ class RecurrenceIntervalField extends StatelessWidget {
             borderSide: BorderSide(color: scheme.tertiary, width: 1.5),
           )
         : null;
+    final parts = _parts(context);
+    final clear = onClear != null && !blank ? 48.0 : 0.0;
     final row = LayoutBuilder(
-      builder: (context, box) => Row(
-        children: [
-          if (box.maxWidth >= 270) ...[
+      builder: (context, box) {
+        final w = box.maxWidth;
+        // − / + and the N box: 48 + 48 + 48. The unit dropdown stays on
+        // the row only with room for its longest word (else it gets its
+        // own line); "Every" only shows when it fits too.
+        final inline = w >= 96 + 48 + parts.unit + parts.clear;
+        final every =
+            w >=
+            96 + 48 + parts.every + parts.clear + (inline ? parts.unit : 0);
+        // The most a formula box may take (48..180): what the rest leaves.
+        final room =
+            (w -
+                    (every ? parts.every : 0) -
+                    96 -
+                    (inline ? parts.unit : 0) -
+                    clear)
+                .clamp(48.0, 180.0);
+        final unitField = KeyedSubtree(
+          key: ValueKey('$p-unit-is-${unit.name}'),
+          child: DropdownButtonFormField<RecurrenceUnit>(
+            key: ValueKey('$p-unit'),
+            initialValue: unit,
+            isExpanded: true,
+            decoration: InputDecoration(
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 12,
+              ),
+              enabledBorder: border,
+            ),
+            dropdownColor: AppTheme.overlay,
+            items: [
+              for (final u in RecurrenceUnit.values)
+                DropdownMenuItem(
+                  value: u,
+                  child: Text(
+                    recurrenceUnitWord(u, n),
+                    key: ValueKey('$p-unit-${u.name}'),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (u) {
+              if (u != null && u != unit) onUnitChanged(u);
+            },
+          ),
+        );
+        final steps = <Widget>[
+          if (every) ...[
             Text('Every', style: theme.textTheme.bodyMedium),
             const SizedBox(width: 4),
           ],
@@ -191,7 +241,7 @@ class RecurrenceIntervalField extends StatelessWidget {
               enabledBorder: border,
               previewInTooltip: true,
               // The unit dropdown keeps its place (and its longest word).
-              growWidth: (48, _room(context, box.maxWidth, n, blank)),
+              growWidth: (48, room),
               onChanged: (_) => onChanged(),
             )
           else
@@ -236,40 +286,8 @@ class RecurrenceIntervalField extends StatelessWidget {
             _formula || n >= maxRecurrenceInterval ? null : () => _set(n + 1),
             'plus',
           ),
-          const SizedBox(width: 4),
-          Expanded(
-            // Re-keyed by unit so a unit set from outside shows.
-            child: KeyedSubtree(
-              key: ValueKey('$p-unit-is-${unit.name}'),
-              child: DropdownButtonFormField<RecurrenceUnit>(
-                key: ValueKey('$p-unit'),
-                initialValue: unit,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 12,
-                  ),
-                  enabledBorder: border,
-                ),
-                dropdownColor: AppTheme.overlay,
-                items: [
-                  for (final u in RecurrenceUnit.values)
-                    DropdownMenuItem(
-                      value: u,
-                      child: Text(
-                        recurrenceUnitWord(u, n),
-                        key: ValueKey('$p-unit-${u.name}'),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (u) {
-                  if (u != null && u != unit) onUnitChanged(u);
-                },
-              ),
-            ),
-          ),
+        ];
+        final clearButton = <Widget>[
           if (onClear != null && !blank)
             IconButton(
               key: ValueKey('$p-interval-clear'),
@@ -279,8 +297,28 @@ class RecurrenceIntervalField extends StatelessWidget {
               padding: EdgeInsets.zero,
               icon: const Icon(Icons.close_rounded, size: 18),
             ),
-        ],
-      ),
+        ];
+        if (inline) {
+          return Row(
+            children: [
+              ...steps,
+              const SizedBox(width: 4),
+              Expanded(child: unitField),
+              ...clearButton,
+            ],
+          );
+        }
+        // Narrow / large text: the unit on its own line, in full.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(children: [...steps, const Spacer(), ...clearButton]),
+            const SizedBox(height: 8),
+            unitField,
+          ],
+        );
+      },
     );
     final note = errorText ?? helperText;
     return Column(

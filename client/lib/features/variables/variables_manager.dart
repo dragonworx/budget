@@ -775,6 +775,27 @@ class _VariablesManagerState extends ConsumerState<VariablesManager> {
     TextStyle? muted,
     int attention,
   ) {
+    // The description (and attention banner) scroll with the rows once
+    // they're loaded: on a short screen (phone keyboard up, large text)
+    // the title and the add row stay in view instead of overflowing.
+    // [inset]: the scroll view's own right padding (same text width).
+    List<Widget> intro(double inset) => [
+      Padding(
+        padding: EdgeInsets.only(right: 8 - inset, bottom: 10),
+        child: Text(
+          _description,
+          key: const ValueKey('variables-description'),
+          style: muted,
+        ),
+      ),
+      if (attention > 0)
+        Padding(
+          padding: EdgeInsets.only(right: 6 - inset, bottom: 10),
+          child: _attentionBanner(theme, attention),
+        ),
+    ];
+    final waiting =
+        async.valueOrNull == null && (async.isLoading || async.hasError);
     return Padding(
       key: const ValueKey('variables-manager'),
       padding: EdgeInsets.fromLTRB(narrow ? 12 : 20, 14, narrow ? 4 : 10, 18),
@@ -797,19 +818,7 @@ class _VariablesManagerState extends ConsumerState<VariablesManager> {
               ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8, bottom: 10),
-            child: Text(
-              _description,
-              key: const ValueKey('variables-description'),
-              style: muted,
-            ),
-          ),
-          if (attention > 0)
-            Padding(
-              padding: const EdgeInsets.only(right: 6, bottom: 10),
-              child: _attentionBanner(theme, attention),
-            ),
+          if (waiting) ...intro(0),
           if (async.isLoading && async.valueOrNull == null)
             const Padding(
               padding: EdgeInsets.all(24),
@@ -839,27 +848,33 @@ class _VariablesManagerState extends ConsumerState<VariablesManager> {
               child: SingleChildScrollView(
                 padding: const EdgeInsets.only(right: 6, bottom: 4),
                 child: Column(
-                  key: const ValueKey('variables-table'),
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _headerRow(muted, owner, narrow),
-                    const Divider(height: 1),
-                    if (list.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        child: Text(
-                          owner
-                              ? 'No variables yet. Add one below, e.g. '
-                                    'rent = 1200.'
-                              : 'The owner has no variables yet.',
-                          key: const ValueKey('variables-empty'),
-                          style: muted,
-                        ),
-                      ),
-                    for (final v in list) ...[
-                      _row(v, owner, narrow),
-                      const Divider(height: 1),
-                    ],
+                    ...intro(6),
+                    Column(
+                      key: const ValueKey('variables-table'),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _headerRow(muted, owner, narrow),
+                        const Divider(height: 1),
+                        if (list.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            child: Text(
+                              owner
+                                  ? 'No variables yet. Add one below, e.g. '
+                                        'rent = 1200.'
+                                  : 'The owner has no variables yet.',
+                              key: const ValueKey('variables-empty'),
+                              style: muted,
+                            ),
+                          ),
+                        for (final v in list) ...[
+                          _row(v, owner, narrow),
+                          const Divider(height: 1),
+                        ],
+                      ],
+                    ),
                   ],
                 ),
               ),

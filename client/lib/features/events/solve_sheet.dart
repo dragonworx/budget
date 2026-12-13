@@ -512,21 +512,32 @@ class SolveSheetState extends ConsumerState<SolveSheet> {
               const SizedBox(height: 12),
               DropdownButtonFormField<RoundingMode>(
                 initialValue: _rounding,
+                // Narrow phones / large text: the choice fits the field.
+                isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'When the total does not divide evenly',
                 ),
                 items: const [
                   DropdownMenuItem(
                     value: RoundingMode.nearest,
-                    child: Text('Get as close as possible'),
+                    child: Text(
+                      'Get as close as possible',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   DropdownMenuItem(
                     value: RoundingMode.atLeast,
-                    child: Text('Reach at least the total'),
+                    child: Text(
+                      'Reach at least the total',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   DropdownMenuItem(
                     value: RoundingMode.atMost,
-                    child: Text('Stay at or under the total'),
+                    child: Text(
+                      'Stay at or under the total',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ],
                 onChanged: (value) {
