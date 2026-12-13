@@ -1,136 +1,155 @@
-# Deploying Budget
+# Deploying Budgie
 
-The whole site (every user's streams, i.e. all tenants) runs as one Docker Compose stack:
+Budgie runs on one server with Docker Compose, behind the server's Caddy, which
+terminates TLS. Pushing to `main` deploys it
+([.github/workflows/deploy.yml](../.github/workflows/deploy.yml)).
 
-```
-browser ──https──> caddy ──/api/*, /health──> api ×N (stateless) ──> db (Postgres 16, volume)
-                     └── everything else ──> /srv/web (Flutter build)
-migrate (one-off) ──> db         (runs before api starts)
-```
+| Service | What it is |
+| --- | --- |
+| `postgres` | Postgres 17, the source of truth, with logical replication on |
+| `db-setup` | One-shot on every deploy: PowerSync's database roles and storage database |
+| `snapshot` | One-shot on every deploy: a `pg_dump` into `./backups` before the app migrates |
+| `app` | The Bun server and web client (image `budget-app`). Runs migrations on start. Published on `127.0.0.1:8081` only |
+| `powersync` | The PowerSync Service with Budgie's sync rules built in (image `budget-powersync`). Not published: devices reach it through the app at `/powersync` |
 
-| File | Purpose |
-|---|---|
-| `server/Dockerfile` | API image: `dart compile exe` → debian-slim with `/app/bin/server` and `/app/bin/migrate` + `migrations/`. |
-| `client/Dockerfile` | Builds the Flutter web app (same-origin API) and bakes it into a `caddy:2` image with `deploy/Caddyfile`. |
-| `deploy/docker-compose.prod.yml` | `db`, `migrate`, `api` (`API_REPLICAS`, default 2), `caddy`. |
-| `deploy/docker-compose.host.yml` | Override when the VPS already runs Caddy on the host. |
-| `deploy/caddy-host-snippet` | Site block for that host Caddy. |
-| `deploy/.env.prod.example` | Settings template → `deploy/.env.prod` (never commit). |
-| `scripts/backup.sh` | `pg_dump` → gzip, rotation, optional S3 copy. |
+The compose file is [deploy/vps/docker-compose.yml](../deploy/vps/docker-compose.yml);
+on the server it lives in `/opt/apps/budgie` with its settings in `.env`.
 
-## 1. Server prerequisites
+## First-time setup
 
-A Linux VPS with Docker Engine + Compose v2 (`docker compose version`), ports 80 and 443 open,
-about 1 GB RAM (building the web image needs ~4 GB; build elsewhere if smaller, see §7).
+1. **Google sign-in.** In Google Cloud Console → APIs & Services → Credentials,
+   use an OAuth 2.0 client of type *Web application* and add
+   `https://budget.fresneldigital.com` to *Authorised JavaScript origins*.
+   No redirect URIs are needed. The client ID goes in `GOOGLE_CLIENT_ID`.
+2. **Settings on the server.**
+   ```bash
+   sudo mkdir -p /opt/apps/budgie && cd /opt/apps/budgie
+   # copy deploy/vps/.env.example here as .env, then fill it in
+   sudo chmod 600 .env
+   ```
+   Generate each secret and password with `openssl rand -hex 32`, and put your
+   own address in `ADMIN_EMAILS`.
+3. **Registry access.** The server pulls the images from GitHub's registry. If the
+   packages are private, sign in once with a token that can read packages:
+   `docker login ghcr.io -u <github user>` (the login the Flutter version used works).
+4. **Caddy.** Use [deploy/vps/Caddyfile.snippet](../deploy/vps/Caddyfile.snippet).
+   The upstream (`127.0.0.1:8081`) is the same as the Flutter version's, so an
+   existing site block keeps working; make sure it has `flush_interval -1`, which
+   sync streams need.
+5. **GitHub secrets** (Settings → Secrets and variables → Actions): `VPS_HOST`,
+   `VPS_USER`, `VPS_SSH_KEY`, optionally `VPS_PORT` (default 22), and `PROD_URL`
+   (`https://budget.fresneldigital.com`; without it the post-deploy health check is skipped).
 
-## 2. DNS (Route 53)
+## Switching over from the Flutter version
 
-Route 53 → Hosted zones → your domain → Create record: name `budget` (or apex), type **A**,
-value = VPS IPv4 (add **AAAA** for IPv6), TTL 300. Check with `dig +short budget.example.com`.
-Caddy obtains the Let's Encrypt certificate automatically once DNS points at the VPS.
-
-## 3. Google OAuth client
-
-Google Cloud Console → APIs & Services → OAuth consent screen (External; app name, support
-email; add test users while in Testing, or Publish). Then Credentials → Create credentials →
-OAuth client ID → **Web application** → Authorized JavaScript origins:
-`https://budget.example.com` (plus `http://localhost:8000` and `http://localhost` for dev).
-No redirect URIs. Copy the client id into `GOOGLE_CLIENT_ID`. The web app reads it at runtime
-from `/api/auth/config`, so changing it only needs an API restart, not a web rebuild.
-
-## 4. Configure
-
-```bash
-git clone <repo> /opt/budget && cd /opt/budget
-cp deploy/.env.prod.example deploy/.env.prod
-openssl rand -hex 32   # -> SESSION_SECRET
-openssl rand -hex 24   # -> POSTGRES_PASSWORD
-$EDITOR deploy/.env.prod   # SITE_DOMAIN, PUBLIC_ORIGIN=https://SITE_DOMAIN, GOOGLE_CLIENT_ID, ADMIN_EMAILS, ...
-```
-
-`APP_ENV=production` makes the API refuse to start without `SESSION_SECRET`, `GOOGLE_CLIENT_ID`
-and an https `PUBLIC_ORIGIN`. The dev sign-in bypass is forced off by the compose file.
-
-## 5a. Start: bundled Caddy (Caddy owns 80/443)
+The new stack (`budgie`, in `/opt/apps/budgie`) shares no containers or volumes
+with the old one (`budget`, in `/opt/apps/budget`), and the old data is not
+migrated. Both listen on `127.0.0.1:8081`, so stop the old one first; until you
+do, the new deploy fails at that step and the old site keeps running.
 
 ```bash
-docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod up -d --build
-docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod ps
-curl -fsS https://budget.example.com/health        # {"ok":true}
+cd /opt/apps/budget && docker compose down     # keeps the old data volume (budget_pgdata)
 ```
 
-## 5b. Start: existing host Caddy
+Then push to `main`, or run the workflow by hand (Actions → Deploy production → Run workflow).
 
-The bundled Caddy then serves plain HTTP on `127.0.0.1:${WEB_PORT:-8081}` only (it still
-load-balances the API replicas and serves the web files); the host Caddy terminates TLS.
+To go back: `cd /opt/apps/budgie && docker compose down`, then
+`cd /opt/apps/budget && docker compose up -d`. Once you no longer need the old
+data, `docker volume rm budget_pgdata` removes it for good.
+
+## What a deploy does
+
+1. **check**: typecheck, all tests against a throwaway Postgres, client build.
+2. **build**: both images, pushed to `ghcr.io/<owner>/budget-app` and
+   `budget-powersync`, tagged `latest` and with the commit SHA. Both come from the
+   same commit, so the sync rules always match the schema.
+3. **deploy**: copies the compose file to the server, then
+   `docker compose pull && docker compose up -d`. Compose starts things in order:
+   Postgres → `db-setup` and `snapshot` → the app (migrations) → PowerSync.
+4. **health check**: waits until `${PROD_URL}/api/health` reports this commit's
+   version with the database and sync service up.
+
+The app restarts in a few seconds. Devices keep working offline meanwhile and
+upload their changes when it's back.
+
+## Day to day
+
+Run these in `/opt/apps/budgie`.
+
+| Task | Command |
+| --- | --- |
+| Status | `docker compose ps` |
+| Logs | `docker compose logs -f app powersync` (each container keeps 5 × 10 MB) |
+| Health | `curl -s https://budget.fresneldigital.com/api/health` |
+| Roll back the app | set `IMAGE_TAG=<commit sha>` in `.env`, then `docker compose up -d` |
+| Back to the latest | remove `IMAGE_TAG` from `.env`, then `docker compose pull && docker compose up -d` |
+
+Migrations only go forward: rolling the app back past a migration also needs the
+database snapshot from before it (below).
+
+### Backups
+
+- **In the app**: everyone can download their own streams in Settings → Backup.
+  Administrators can also back up and restore everything. A restore replaces data
+  (it never merges) and first keeps a copy of what it replaces in the `app-data`
+  volume (`/app/data/backups` in the container).
+- **Database snapshots**: every deploy writes `backups/budgie-<UTC time>.dump`
+  (custom `pg_dump` format, readable by root only) and keeps the newest
+  `KEEP_SNAPSHOTS` (default 14). Copy them off the server if you want them to
+  survive it.
+
+### Restoring a database snapshot
+
+This puts the whole database back as it was at the snapshot, for example after
+a bad migration. People who signed in after the snapshot must sign in again.
 
 ```bash
-docker compose -f deploy/docker-compose.prod.yml -f deploy/docker-compose.host.yml \
-  --env-file deploy/.env.prod up -d --build
-# paste deploy/caddy-host-snippet into /etc/caddy/Caddyfile (set your domain), then
-sudo systemctl reload caddy
+cd /opt/apps/budgie
+docker compose stop app powersync
+docker compose exec -T postgres pg_restore -U budgie -d budgie \
+  --clean --if-exists --single-transaction --exit-on-error < backups/budgie-<time>.dump
+docker compose exec -T postgres psql -U budgie -d budgie -v ON_ERROR_STOP=1 <<'SQL'
+UPDATE app_state SET data_epoch = data_epoch + 1, restored_at = now();
+SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name LIKE 'powersync%';
+DROP DATABASE powersync_storage;
+SQL
+docker compose up -d
 ```
 
-`SITE_DOMAIN` must still be set (it's used for nothing else in this variant, but the file
-requires it); `PUBLIC_ORIGIN` must be the public https URL.
+Bumping `data_epoch` makes devices discard changes they made offline against the
+newer data. Dropping the replication slot and PowerSync's storage makes PowerSync
+read everything again (`db-setup` recreates the storage database on `up`).
 
-## 6. Operations
+### Changing secrets
 
-- **Health**: `/health` is liveness (process + DB). `/ready` is readiness: 200 only when the DB stream
-  and the LISTEN connection are healthy and the replica is not draining (503 otherwise). The compose
-  healthcheck uses `/ready`; Caddy only routes to healthy replicas (switching Caddy's `health_uri`
-  to `/ready` is recommended) and discovers replicas via Docker DNS every 5 s.
-- **Hardening env** (defaults in brackets): `TRUSTED_PROXIES` (CIDRs allowed to set X-Forwarded-For),
-  `RATE_LIMIT_AUTH_PER_MIN` [20, per IP on /api/auth/*], `RATE_LIMIT_PER_MIN` [600, per session],
-  `SESSION_CACHE_TTL_SECONDS` [10, 0 disables], `SHUTDOWN_GRACE_SECONDS` [10],
-  `CLEANUP_INTERVAL_MINUTES` [60]. Rate limits are in memory **per replica**, so the effective limit is
-  roughly N× with N replicas. On SIGTERM a replica stops accepting, sends SSE clients a `reconnect`
-  event, drains in-flight requests, then closes the stream. Logs are JSON lines with reqId/userId/ms.
-- **Scale**: `API_REPLICAS=4 docker compose ... up -d` (stateless; sessions live in Postgres).
-- **Real-time**: Caddy uses `flush_interval -1`, so `/api/live` (SSE) streams without buffering.
-- **Logs**: `docker compose -f deploy/docker-compose.prod.yml logs -f api caddy`.
-- **Upgrade**: `git pull && docker compose ... up -d --build`. `migrate` re-runs first and only applies
-  new files; api replicas restart after it succeeds.
-- **Migrations by hand**: `docker compose ... run --rm migrate`.
-- **psql**: `docker compose ... exec db psql -U budget -d budget`.
+| Secret | How |
+| --- | --- |
+| `SESSION_SECRET` | Edit `.env`, `docker compose up -d`. Everyone is signed out |
+| `POWERSYNC_*_PASSWORD` | Edit `.env`, `docker compose up -d`: `db-setup` applies the new passwords, then PowerSync restarts with them |
+| `POSTGRES_PASSWORD` | Postgres only reads it when the volume is first created. Change it inside first: `docker compose exec postgres psql -U budgie -c "ALTER ROLE budgie PASSWORD '<new>'"`, then edit `.env` and `docker compose up -d` |
 
-## 7. Building images elsewhere
+## When something's wrong
 
-Small VPS? Build on a bigger machine or CI and push to a registry, then set `API_IMAGE` and
-`WEB_IMAGE` in `deploy/.env.prod` and run `docker compose ... pull && ... up -d` (no `--build`):
+- **The app shows "Sync problem"**: `curl -s .../api/health` says whether the
+  database and sync service are up; `docker compose logs powersync` says why not.
+- **PowerSync can't connect to Postgres**: check `docker compose logs db-setup`,
+  and that the `POWERSYNC_*_PASSWORD` values haven't changed since (re-run `docker compose up -d`).
+- **`docker compose pull` is denied**: sign in to `ghcr.io` (step 3 above).
+- **The deploy fails on port 8081**: something else (probably the Flutter version)
+  is still using it.
 
-```bash
-docker build -t ghcr.io/you/budget-api:1 -f server/Dockerfile server
-docker build -t ghcr.io/you/budget-web:1 -f client/Dockerfile .
-```
+## Trying the production stack on your own machine
 
-## 8. Backups
+Build the images locally and run the compose file from a scratch folder with
+test settings (any `https` origin works; Google sign-in won't, but the rest does):
 
 ```bash
-scripts/backup.sh                                     # ./backups/budget-<time>.sql.gz, keeps 14
-BACKUP_DIR=/var/backups/budget S3_URI=s3://bucket/budget scripts/backup.sh
-# cron: 15 3 * * * cd /opt/budget && scripts/backup.sh >> /var/log/budget-backup.log 2>&1
-```
-
-Restore into a running stack (overwrites data):
-`gunzip -c backups/FILE.sql.gz | docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod exec -T db psql -U budget -d budget`
-
-Data lives in the `budget_pgdata` volume; `docker compose down` keeps it, `down -v` deletes it.
-
-## 9. Local smoke test (no TLS)
-
-```bash
-cat > /tmp/budget-local.env <<'X'
-APP_ENV=staging
-SITE_DOMAIN=budget.localtest
-SITE_ADDRESS=http://budget.localtest
-PUBLIC_ORIGIN=http://budget.localtest:18080
-SESSION_SECRET=0123456789abcdef0123456789abcdef
-POSTGRES_PASSWORD=localtest
-HTTP_PORT=18080
-HTTPS_PORT=18443
-X
-docker compose -p budget-smoke -f deploy/docker-compose.prod.yml --env-file /tmp/budget-local.env up -d --build
-curl -H 'Host: budget.localtest' http://127.0.0.1:18080/health
-docker compose -p budget-smoke -f deploy/docker-compose.prod.yml --env-file /tmp/budget-local.env down -v
+docker build -t budget-app:local --build-arg APP_VERSION=2.0.0+local .
+docker build -t budget-powersync:local infra/powersync
+mkdir -p /tmp/budgie-prod && cp deploy/vps/docker-compose.yml /tmp/budgie-prod/
+cd /tmp/budgie-prod   # write a .env with the required settings, plus:
+                      #   IMAGE_PREFIX=budget  IMAGE_TAG=local  APP_PORT=8091
+docker compose -p budgie-local up -d
+curl -s http://127.0.0.1:8091/api/health
+docker compose -p budgie-local down -v   # remove it, data included
 ```

@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=https://unpkg.com/@powersync/service-schema@1.31.1/json-schema/powersync-config.json
+#
+# PowerSync Service configuration (self-hosted, used in dev and production).
+# Every secret comes from a PS_* environment variable; nothing sensitive lives in this file.
+
+replication:
+  connections:
+    - type: postgresql
+      # The app database. PowerSync reads it through logical replication (publication `powersync`)
+      # as `powersync_role`, which can only SELECT the synced tables.
+      uri: !env PS_SOURCE_URI
+      sslmode: disable # private Docker network only
+
+storage:
+  # Bucket storage lives in its own database on the same Postgres server (supported on Postgres 14+).
+  type: postgresql
+  uri: !env PS_STORAGE_URI
+  sslmode: disable
+
+port: 8080
+
+sync_config:
+  path: /config/sync-config.yaml
+
+client_auth:
+  # The Bun app signs short-lived EdDSA JWTs and publishes its public keys here.
+  jwks_uri: !env PS_JWKS_URI
+  audience: ['budgie-powersync']
+
+healthcheck:
+  probes:
+    use_http: true
+
+telemetry:
+  disable_telemetry_sharing: true
+
+system:
+  logging:
+    level: info
+    format: text

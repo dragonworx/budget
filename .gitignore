@@ -1,35 +1,28 @@
-# Environment
+# Environment: copy .env.example to .env
 .env
 .env.*
 !.env.example
 
-# Dart / Flutter
-.dart_tool/
-.pub-cache/
-build/
-coverage/
-.flutter-plugins
-.flutter-plugins-dependencies
-server/bin/*.exe
+# Dependencies and build output
+/node_modules/
+/dist/
 
-# Dev process files (server PID and log from `make dev`)
-.dev/
+# The server's copies of data replaced by restores (BACKUP_DIR, default data/backups)
+/data/
+
+# Logs
 *.log
 
-# IDE / editors
+# Editors and OS
 .idea/
 .vscode/
 *.iml
 *.swp
-
-# OS
 .DS_Store
 Thumbs.db
 
-# Local postgres data (if ever mounted as a bind mount)
-postgres-data/
-pgdata/
-data/postgres/
-
-# Backups
-*.bak
+# Local leftovers of the Flutter version: build caches and a Chrome profile.
+# Not part of the repository; safe to delete.
+/client/
+/server/.dart_tool/
+/.dev/

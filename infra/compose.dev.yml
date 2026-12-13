@@ -1,0 +1,65 @@
+# Local development services: Postgres (source of truth) and the PowerSync Service.
+# The Bun app runs on the host (`bun run dev`). Use `bun run infra:up` rather than
+# calling compose directly: it applies migrations before PowerSync starts.
+#
+# Every password here is a development default. Production: deploy/vps/docker-compose.yml.
+name: budgie-dev
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=10
+      - -c
+      - max_wal_senders=10
+    environment:
+      POSTGRES_USER: budgie
+      POSTGRES_PASSWORD: ${BUDGIE_PG_PASSWORD:-budgie_dev}
+      POSTGRES_DB: budgie
+      POWERSYNC_SOURCE_PASSWORD: ${BUDGIE_PS_SOURCE_PASSWORD:-powersync_dev}
+      POWERSYNC_STORAGE_PASSWORD: ${BUDGIE_PS_STORAGE_PASSWORD:-powersync_storage_dev}
+    ports:
+      - '127.0.0.1:${BUDGIE_PG_PORT:-54329}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U budgie -d budgie']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  powersync:
+    image: journeyapps/powersync-service:1.31.1
+    command: ['start', '-r', 'unified']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PS_SOURCE_URI: postgresql://powersync_role:${BUDGIE_PS_SOURCE_PASSWORD:-powersync_dev}@postgres:5432/budgie
+      PS_STORAGE_URI: postgresql://powersync_storage_user:${BUDGIE_PS_STORAGE_PASSWORD:-powersync_storage_dev}@postgres:5432/powersync_storage
+      # The Bun dev server on the host publishes the JWT signing keys.
+      PS_JWKS_URI: ${BUDGIE_JWKS_URI:-http://host.docker.internal:8000/api/powersync/jwks}
+      POWERSYNC_CONFIG_PATH: /config/service.yaml
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    ports:
+      - '127.0.0.1:${BUDGIE_PS_PORT:-8089}:8080'
+    volumes:
+      - ./powersync:/config:ro
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:8080/probes/liveness').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+volumes:
+  pgdata:

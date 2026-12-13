@@ -1,153 +1,147 @@
-# VPS production stack, pulled from GHCR. Lives at /opt/apps/budget/docker-compose.yml
-# (CI copies it there on every deploy). Secrets live in /opt/apps/budget/.env.
-# Images: ghcr.io/dragonworx/budget-api and budget-web (:latest or :<sha> via IMAGE_TAG).
-# Web is served on 127.0.0.1:${WEB_PORT:-8081} (host Caddy) and on the external
-# docker network "caddy" as budget-web:80 (containerised Caddy).
-name: budget
+# Budgie production stack for one server. CI copies this file to /opt/apps/budgie/ and runs
+# `docker compose pull && docker compose up -d` there (.github/workflows/deploy.yml).
+# Settings and secrets: /opt/apps/budgie/.env (start from .env.example next to this file).
+#
+#   postgres    the source of truth, with logical replication on for PowerSync
+#   db-setup    one-shot, every deploy: PowerSync's database roles and storage database
+#   snapshot    one-shot, every deploy: pg_dump into ./backups before the app migrates
+#   app         Bun server: API, Google sign-in, migrations, web client, and the
+#               same-origin bridge to PowerSync. Listens on 127.0.0.1:${APP_PORT}
+#               for the host's Caddy, which terminates TLS (Caddyfile.snippet)
+#   powersync   PowerSync Service: streams each person's data to their devices
+#               (through the app; it is not published on the host)
+name: budgie
 
-x-api-env: &api-env
-  APP_ENV: production
-  PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN}
-  CORS_ORIGINS: ${CORS_ORIGINS:-}
-  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID}
-  ADMIN_EMAILS: ${ADMIN_EMAILS:-musicartscience@gmail.com}
-  AUTH_ALLOWLIST: ${AUTH_ALLOWLIST:-}
-  AUTH_OPEN_SIGNUP: ${AUTH_OPEN_SIGNUP:-false}
-  AUTH_INVITES_BYPASS_ALLOWLIST: ${AUTH_INVITES_BYPASS_ALLOWLIST:-true}
-  AUTH_DEV_BYPASS: "false"
-  SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
-  TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}
-  SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
-  DATABASE_URL: postgres://budget:${POSTGRES_PASSWORD}@db:5432/budget
-  DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
-  API_HOST: 0.0.0.0
-  API_PORT: "8080"
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '5'
 
-# One-shot DB snapshot around migrations (runs on every deploy):
-#   backups/<utc>-before.dump + .counts.txt before migrate, <utc>-after.counts.txt after.
-# Counts are row counts only (no personal data). Old or new table names.
-x-db-snapshot: &db-snapshot |
+x-psql-env: &psql-env
+  PGHOST: postgres
+  PGUSER: budgie
+  PGDATABASE: budgie
+  PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+
+# Idempotent, so it is safe on every deploy, and it applies password changes from .env.
+x-powersync-roles: &powersync-roles |
+  set -eu
+  psql -v ON_ERROR_STOP=1 -v source_pw="$$POWERSYNC_SOURCE_PASSWORD" -v storage_pw="$$POWERSYNC_STORAGE_PASSWORD" <<'SQL'
+  SELECT 'CREATE ROLE powersync_role' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'powersync_role')\gexec
+  SELECT 'CREATE ROLE powersync_storage_user' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'powersync_storage_user')\gexec
+  ALTER ROLE powersync_role WITH LOGIN REPLICATION PASSWORD :'source_pw';
+  ALTER ROLE powersync_storage_user WITH LOGIN PASSWORD :'storage_pw';
+  SELECT 'CREATE DATABASE powersync_storage OWNER powersync_storage_user' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'powersync_storage')\gexec
+  SQL
+  echo 'PowerSync roles and storage database are ready'
+
+x-snapshot: &snapshot |
   set -eu
   umask 077
-  f=/backups/$$(date -u +%Y%m%dT%H%M%SZ)-$$SNAP
-  if [ "$$SNAP" = before ]; then pg_dump -Fc -f "$$f.dump"; test -s "$$f.dump"; fi
-  psql -v ON_ERROR_STOP=1 -At -F ' ' -c "
-    SELECT t, (xpath('/row/c/text()', query_to_xml(format(
-      'SELECT count(*) AS c FROM %s', r), false, true, '')))[1]::text
-    FROM (VALUES
-      ('users', to_regclass('public.users')),
-      ('sessions', to_regclass('public.sessions')),
-      ('allowed_emails', to_regclass('public.allowed_emails')),
-      ('invites', to_regclass('public.invites')),
-      ('audit_log', to_regclass('public.audit_log')),
-      ('scenarios', to_regclass('public.scenarios')),
-      ('streams', coalesce(to_regclass('public.streams'), to_regclass('public.pools'))),
-      ('events', coalesce(to_regclass('public.events'), to_regclass('public.transactions'))),
-      ('stream_shares', coalesce(to_regclass('public.stream_shares'), to_regclass('public.pool_shares'))),
-      ('stream_views', coalesce(to_regclass('public.stream_views'), to_regclass('public.pool_views'))),
-      ('skipped_occurrences', to_regclass('public.skipped_occurrences')),
-      ('occurrence_overrides', to_regclass('public.occurrence_overrides')),
-      ('categories', to_regclass('public.categories'))
-    ) v(t, r) WHERE r IS NOT NULL
-    UNION ALL SELECT 'admins', count(*)::text FROM users WHERE is_admin
-    UNION ALL SELECT 'latest_migration', max(id) FROM schema_migrations" | tee "$$f.counts.txt"
-  echo "snapshot $$SNAP: $$f"
+  f="/backups/budgie-$$(date -u +%Y%m%dT%H%M%SZ).dump"
+  pg_dump --format=custom --file="$$f.partial"
+  mv "$$f.partial" "$$f"
+  echo "Snapshot before deploy: $$f ($$(du -h "$$f" | cut -f1))"
+  ls -1t /backups/budgie-*.dump | tail -n "+$$((KEEP_SNAPSHOTS + 1))" | xargs -r rm -f --
 
 services:
-  db:
-    image: postgres:16-alpine
+  postgres:
+    image: postgres:17-alpine
     restart: unless-stopped
+    command: [postgres, -c, wal_level=logical, -c, max_replication_slots=10, -c, max_wal_senders=10]
     environment:
-      POSTGRES_USER: budget
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-      POSTGRES_DB: budget
+      POSTGRES_USER: budgie
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: budgie
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U budget -d budget"]
+      test: ['CMD-SHELL', 'pg_isready -U budgie -d budgie']
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 10s
+    logging: *logging
 
-  backup:
-    image: postgres:16-alpine
-    restart: "no"
+  db-setup:
+    image: postgres:17-alpine
+    restart: 'no'
     environment:
-      PGHOST: db
-      PGUSER: budget
-      PGDATABASE: budget
-      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-      SNAP: before
+      <<: *psql-env
+      POWERSYNC_SOURCE_PASSWORD: ${POWERSYNC_SOURCE_PASSWORD:?set POWERSYNC_SOURCE_PASSWORD in .env}
+      POWERSYNC_STORAGE_PASSWORD: ${POWERSYNC_STORAGE_PASSWORD:?set POWERSYNC_STORAGE_PASSWORD in .env}
+    entrypoint: ['/bin/sh', '-c']
+    command: [*powersync-roles]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
+  snapshot:
+    image: postgres:17-alpine
+    restart: 'no'
+    environment:
+      <<: *psql-env
+      KEEP_SNAPSHOTS: ${KEEP_SNAPSHOTS:-14}
     volumes:
       - ./backups:/backups
+    entrypoint: ['/bin/sh', '-c']
+    command: [*snapshot]
     depends_on:
-      db:
+      postgres:
         condition: service_healthy
-    entrypoint: ["/bin/sh", "-c"]
-    command: [*db-snapshot]
+    logging: *logging
 
-  migrate:
-    image: ghcr.io/dragonworx/budget-api:${IMAGE_TAG:-latest}
-    command: ["/app/bin/migrate"]
-    environment: *api-env
-    depends_on:
-      db:
-        condition: service_healthy
-      backup:
-        condition: service_completed_successfully
-    restart: "no"
-
-  counts-after:
-    image: postgres:16-alpine
-    restart: "no"
-    environment:
-      PGHOST: db
-      PGUSER: budget
-      PGDATABASE: budget
-      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-      SNAP: after
-    volumes:
-      - ./backups:/backups
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    entrypoint: ["/bin/sh", "-c"]
-    command: [*db-snapshot]
-
-  api:
-    image: ghcr.io/dragonworx/budget-api:${IMAGE_TAG:-latest}
-    restart: unless-stopped
-    environment: *api-env
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    deploy:
-      replicas: ${API_REPLICAS:-2}
-    stop_grace_period: 15s
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/ready"]
-      interval: 10s
-      timeout: 3s
-      retries: 3
-      start_period: 10s
-
-  web:
-    image: ghcr.io/dragonworx/budget-web:${IMAGE_TAG:-latest}
-    container_name: budget-web
+  app:
+    image: ${IMAGE_PREFIX:-ghcr.io/dragonworx/budget}-app:${IMAGE_TAG:-latest}
     restart: unless-stopped
     environment:
-      SITE_ADDRESS: ":80"   # TLS is terminated by the VPS's Caddy
+      APP_ENV: production
+      BUDGIE_DATABASE_URL: postgres://budgie:${POSTGRES_PASSWORD}@postgres:5432/budgie
+      POWERSYNC_URL: http://powersync:8080
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in .env}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?set GOOGLE_CLIENT_ID in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:?set ADMIN_EMAILS in .env}
+      AUTH_ALLOWLIST: ${AUTH_ALLOWLIST:-}
+      AUTH_OPEN_SIGNUP: ${AUTH_OPEN_SIGNUP:-false}
+      AUTH_INVITES_BYPASS_ALLOWLIST: ${AUTH_INVITES_BYPASS_ALLOWLIST:-true}
+      AUTH_DEV_BYPASS: 'false'
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
+      # Caddy reaches the app through Docker's bridge network: believe its X-Forwarded-For.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12,192.168.0.0/16,10.0.0.0/8}
+      BACKUP_DIR: /app/data/backups
     ports:
-      - "127.0.0.1:${WEB_PORT:-8081}:80"
-    networks: [default, caddy]
+      - '127.0.0.1:${APP_PORT:-8081}:8000'
+    volumes:
+      # Copies of the data each restore replaced.
+      - app-data:/app/data
     depends_on:
-      api:
-        condition: service_healthy
+      db-setup:
+        condition: service_completed_successfully
+      snapshot:
+        condition: service_completed_successfully
+    stop_grace_period: 20s
+    logging: *logging
 
-networks:
-  caddy:
-    external: true
+  powersync:
+    image: ${IMAGE_PREFIX:-ghcr.io/dragonworx/budget}-powersync:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      PS_SOURCE_URI: postgresql://powersync_role:${POWERSYNC_SOURCE_PASSWORD}@postgres:5432/budgie
+      PS_STORAGE_URI: postgresql://powersync_storage_user:${POWERSYNC_STORAGE_PASSWORD}@postgres:5432/powersync_storage
+      PS_JWKS_URI: http://app:8000/api/powersync/jwks
+    depends_on:
+      # Its roles, with the passwords from .env.
+      db-setup:
+        condition: service_completed_successfully
+      # The app's migrations create the publication PowerSync replicates; the app also publishes the JWT keys.
+      app:
+        condition: service_healthy
+    stop_grace_period: 20s
+    logging: *logging
 
 volumes:
   pgdata:
+  app-data:

@@ -1,0 +1,45 @@
+{
+  "name": "budgie",
+  "version": "2.0.0",
+  "description": "Budgie: tweet your budget right. Plan each stream's balance over time.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot src/server/index.ts",
+    "start": "NODE_ENV=production bun src/server/index.ts",
+    "build": "bun run scripts/build.ts",
+    "infra:up": "bun run scripts/infra.ts up",
+    "infra:down": "bun run scripts/infra.ts down",
+    "infra:reset": "bun run scripts/infra.ts reset",
+    "infra:logs": "bun run scripts/infra.ts logs",
+    "infra:status": "bun run scripts/infra.ts status",
+    "db:migrate": "bun run scripts/migrate.ts",
+    "db:seed-demo": "bun run scripts/seed-demo.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p .",
+    "check": "bun run typecheck && bun test"
+  },
+  "dependencies": {
+    "@floating-ui/react-dom": "2.1.9",
+    "@powersync/common": "2.5.1",
+    "@powersync/react": "2.3.1",
+    "@powersync/shared-internals": "1.6.1",
+    "@powersync/web": "2.7.2",
+    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-virtual": "3.14.34",
+    "jose": "6.3.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "wouter": "3.13.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.9",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "6.0.3"
+  },
+  "engines": {
+    "bun": ">=1.3.9"
+  }
+}

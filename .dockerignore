@@ -1,11 +1,21 @@
-# Root context is used by client/Dockerfile (needs client/, deploy/ and the
-# shared recurrence package server/packages/budget_recurrence only).
-server/*
-!server/packages/
-docs/
-.git/
+# The app image (Dockerfile) copies only package.json, bun.lock, tsconfig.json,
+# scripts/build.ts, public/ and src/. Keep everything else, secrets above all,
+# out of the build context.
+.git
+.github
 .env
+.env.*
+!.env.example
+node_modules
+dist
+data
+tests
+docs
+deploy
+infra
 *.log
-node_modules/
-**/.dart_tool/
-**/build/
+.DS_Store
+# Local leftovers of the Flutter version
+client
+server
+.dev

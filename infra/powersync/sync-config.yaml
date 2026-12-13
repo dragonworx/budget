@@ -1,0 +1,31 @@
+# Sync Streams: what each signed-in person downloads into their device's SQLite database.
+#
+# A person sees a stream once they are a member of it (the owner is a member too).
+# Each stream they belong to becomes one bucket holding the stream row, its members,
+# its categories, its transactions, transfers coming in from other streams, and the
+# names of the streams at the other end of its transfers.
+config:
+  edition: 3
+
+with:
+  my_streams: SELECT stream_id FROM stream_members WHERE user_id = auth.user_id()
+
+streams:
+  stream_data:
+    auto_subscribe: true
+    queries:
+      - SELECT * FROM streams WHERE id IN my_streams
+      - SELECT * FROM stream_members WHERE stream_id IN my_streams
+      - SELECT * FROM categories WHERE stream_id IN my_streams
+      - SELECT * FROM events WHERE stream_id IN my_streams
+      - SELECT * FROM events WHERE to_stream_id IN my_streams
+      - SELECT * FROM event_exceptions WHERE stream_id IN my_streams
+      - SELECT * FROM event_exceptions WHERE to_stream_id IN my_streams
+      # Names and colours of the streams at the other end of this stream's transfers.
+      - SELECT * FROM stream_peers WHERE stream_id IN my_streams
+
+  # One row, shared by everyone: bumped when an administrator restores a full backup,
+  # so devices can discard offline changes that were made against the old data.
+  app_state:
+    auto_subscribe: true
+    query: SELECT * FROM app_state

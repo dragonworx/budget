@@ -1,4 +1,0 @@
-text: $
-error: FormulaError(unexpected_character [0,1) "Put a number right after $ (like $5)")
-highlight:
-  invalid         [0,1) $
