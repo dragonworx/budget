@@ -33,3 +33,8 @@ data/postgres/
 
 # Backups
 *.bak
+
+# Web stack
+data
+node_modules/
+dist/
