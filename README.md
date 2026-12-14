@@ -18,20 +18,28 @@ If Docker Desktop fails to start with a privilege / `vmnetd` error, open Docker 
 make dev
 ```
 
-This starts Postgres, runs migrations (when available), starts the API in the background, then launches Flutter web in the foreground.
+This starts Postgres, runs migrations (when available), starts the PowerSync Service (device
+sync) and the API in the background, then launches Flutter web in the foreground.
 
-| Service | URL |
-|---------|-----|
-| API     | http://localhost:8080 |
-| Web     | http://localhost:5080 |
+| Service   | URL |
+|-----------|-----|
+| API       | http://localhost:8080 |
+| Web       | http://localhost:5080 |
+| PowerSync | http://127.0.0.1:8090 (the app reaches it through the API at `/powersync/`) |
 
-If the web port is busy: `make dev WEB_PORT=5081`
+If the web port is busy: `make dev WEB_PORT=5081`. Without device sync: `make dev POWERSYNC=0`.
 
 Ctrl+C stops Flutter only. Cleanup:
 
 ```bash
 make stop
 ```
+
+## Device sync
+
+Each signed-in browser keeps a local SQLite copy of its user's data, streamed by a self-hosted
+PowerSync Service. It is download-only for now; the app still reads and writes through the API.
+It is on in development and opt-in in production. See [docs/powersync.md](docs/powersync.md).
 
 ## Database
 
@@ -61,3 +69,4 @@ docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod up 
 Already running Caddy on the host? Add `-f deploy/docker-compose.host.yml` and paste
 `deploy/caddy-host-snippet` into the host Caddyfile. Backups: `scripts/backup.sh`.
 Full guide (VPS, Route 53 DNS, Google client, upgrades, backups): [docs/deploy.md](docs/deploy.md).
+Device sync is off in production until turned on: [docs/powersync.md](docs/powersync.md#production-opt-in).

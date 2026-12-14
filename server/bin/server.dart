@@ -8,6 +8,8 @@ import 'package:budget_server/db.dart';
 import 'package:budget_server/hardening/cleanup.dart';
 import 'package:budget_server/hardening/lifecycle.dart';
 import 'package:budget_server/hardening/logging.dart';
+import 'package:budget_server/powersync/keys.dart';
+import 'package:budget_server/powersync/proxy.dart';
 import 'package:budget_server/realtime/event_bus.dart';
 import 'package:budget_server/realtime/pg_listener.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
@@ -43,12 +45,29 @@ Future<void> main(List<String> args) async {
     ..start();
   await listener.ready.timeout(const Duration(seconds: 10));
 
+  // Device sync (docs/powersync.md): off unless POWERSYNC_SERVICE_URL is set.
+  PowerSyncKeys? syncKeys;
+  PowerSyncProxy? syncProxy;
+  if (config.powersyncEnabled) {
+    syncKeys = PowerSyncKeys(pool,
+        audience: config.powersyncAudience, ttl: config.powersyncTokenTtl);
+    await syncKeys.init();
+    syncProxy = PowerSyncProxy(config.powersyncServiceUrl);
+    log.info('device sync on', {
+      'service': config.powersyncServiceUrl,
+      'endpoint': config.powersyncEndpoint,
+      'kid': syncKeys.activeKid,
+    });
+  }
+
   final lifecycle = Lifecycle();
   final handler = buildHandler(pool, config,
       bus: bus,
       sessions: sessions,
       log: log,
-      lifecycle: lifecycle, readiness: () async {
+      lifecycle: lifecycle,
+      powersyncKeys: syncKeys,
+      powersyncProxy: syncProxy, readiness: () async {
     await pool.execute('SELECT 1');
     final ok = listener.connected;
     return {'ok': ok, 'db': true, 'listener': ok};
@@ -75,8 +94,10 @@ Future<void> main(List<String> args) async {
     lifecycle.startDraining();
     cleanup.stop();
     final closing = server.close(); // waits for open connections
-    // 2. SSE clients: 'reconnect' event, then their streams close.
+    // 2. SSE clients: 'reconnect' event, then their streams close. Sync
+    //    streams end too (devices reconnect through another replica).
     bus.shutdown('server shutting down');
+    syncProxy?.closeAll();
     // 3. Drain in-flight requests (bounded), then force-close leftovers.
     final drained = await lifecycle.waitIdle(grace);
     await closing.timeout(const Duration(seconds: 2), onTimeout: () async {

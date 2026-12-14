@@ -219,6 +219,9 @@ const policies = <Policy>[
       min: _o, event: 'invite.revoked'),
   // Realtime (SSE; per-change filtering happens in the live connection)
   Policy('GET', 'live', Scope.auth),
+  // Device sync: the sync config decides what each user downloads.
+  Policy('GET', 'powersync/token', Scope.auth),
+  Policy('GET', 'powersync/jwks', Scope.auth),
   // Deprecated SSE path from before the Streams/Events rename (old tabs).
   Policy('GET', 'events', Scope.auth),
   // Admin

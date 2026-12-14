@@ -26,10 +26,18 @@ class Config {
     this.sessionCacheTtl = const Duration(seconds: 10),
     this.shutdownGrace = const Duration(seconds: 10),
     this.cleanupInterval = const Duration(hours: 1),
+    this.powersyncServiceUrl = '',
+    this.powersyncEndpoint = defaultPowerSyncEndpoint,
+    this.powersyncAudience = defaultPowerSyncAudience,
+    this.powersyncTokenTtl = const Duration(minutes: 15),
+    this.powersyncSourcePassword = '',
+    this.powersyncStoragePassword = '',
   });
 
   static const defaultAdminEmail = 'musicartscience@gmail.com';
   static const devSessionSecret = 'dev-insecure-session-secret';
+  static const defaultPowerSyncEndpoint = '/powersync/';
+  static const defaultPowerSyncAudience = 'budget-powersync';
 
   factory Config.fromEnvironment([Map<String, String>? source]) {
     final e = source ?? Platform.environment;
@@ -77,6 +85,14 @@ class Config {
           Duration(seconds: int.parse(v('SHUTDOWN_GRACE_SECONDS', '10'))),
       cleanupInterval:
           Duration(minutes: int.parse(v('CLEANUP_INTERVAL_MINUTES', '60'))),
+      powersyncServiceUrl:
+          v('POWERSYNC_SERVICE_URL', '').replaceAll(RegExp(r'/+$'), ''),
+      powersyncEndpoint: v('POWERSYNC_ENDPOINT', defaultPowerSyncEndpoint),
+      powersyncAudience: v('POWERSYNC_AUDIENCE', defaultPowerSyncAudience),
+      powersyncTokenTtl:
+          Duration(seconds: int.parse(v('POWERSYNC_TOKEN_TTL_SECONDS', '900'))),
+      powersyncSourcePassword: v('POWERSYNC_SOURCE_PASSWORD', ''),
+      powersyncStoragePassword: v('POWERSYNC_STORAGE_PASSWORD', ''),
     );
   }
 
@@ -119,7 +135,39 @@ class Config {
   final Duration shutdownGrace;
   final Duration cleanupInterval;
 
+  /// The PowerSync Service as this server reaches it (e.g.
+  /// `http://powersync:8080`). Empty: device sync is off, and the app runs
+  /// on the API alone. See docs/powersync.md.
+  final String powersyncServiceUrl;
+
+  /// Where devices reach PowerSync: an absolute URL, or a path resolved
+  /// against the API's origin (default `/powersync/`, which this server
+  /// proxies to [powersyncServiceUrl]).
+  final String powersyncEndpoint;
+
+  /// `aud` of the tokens this server signs; must match the service's
+  /// `client_auth.audience` (powersync/service.yaml).
+  final String powersyncAudience;
+
+  /// Lifetime of a device's PowerSync token. Short, because the token is
+  /// the only check between a device and its data while it lasts.
+  final Duration powersyncTokenTtl;
+
+  /// Passwords `migrate` gives the PowerSync roles it creates (both set:
+  /// provision them; see server/lib/powersync/provision.dart).
+  final String powersyncSourcePassword;
+  final String powersyncStoragePassword;
+
   bool get isProduction => appEnv == 'production' || appEnv == 'prod';
+
+  /// Device sync through PowerSync is configured.
+  bool get powersyncEnabled => powersyncServiceUrl.isNotEmpty;
+
+  /// `migrate` should create the PowerSync roles and storage database.
+  bool get powersyncProvisioning =>
+      powersyncEnabled &&
+      powersyncSourcePassword.isNotEmpty &&
+      powersyncStoragePassword.isNotEmpty;
   String get primaryAdminEmail =>
       adminEmails.isEmpty ? defaultAdminEmail : adminEmails.first;
   bool get secureCookies => publicOrigin.startsWith('https://');
@@ -137,6 +185,18 @@ class Config {
   /// Throws [StateError] for unsafe combinations. The dev bypass can never
   /// run in production.
   void validate() {
+    if (powersyncEnabled) {
+      final u = Uri.tryParse(powersyncServiceUrl);
+      if (u == null || !(u.isScheme('http') || u.isScheme('https'))) {
+        throw StateError('POWERSYNC_SERVICE_URL must be an http(s) URL');
+      }
+      // The service refuses tokens that live longer than a day.
+      final ttl = powersyncTokenTtl.inSeconds;
+      if (ttl < 60 || ttl > 86400) {
+        throw StateError(
+            'POWERSYNC_TOKEN_TTL_SECONDS must be between 60 and 86400');
+      }
+    }
     if (isProduction) {
       if (devBypass) {
         throw StateError(

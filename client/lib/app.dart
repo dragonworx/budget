@@ -12,6 +12,7 @@ import 'features/timeline/timeline_page.dart';
 import 'features/timeline/perf_hud.dart';
 import 'state/auth_providers.dart';
 import 'state/realtime_providers.dart';
+import 'state/sync_providers.dart';
 import 'theme/app_theme.dart';
 
 const signInPath = '/sign-in';
@@ -141,6 +142,7 @@ class BudgetApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
     ref.watch(realtimeControllerProvider);
+    ref.watch(deviceSyncControllerProvider);
     return MaterialApp.router(
       scaffoldMessengerKey: scaffoldMessengerKey,
       title: 'Budgie',

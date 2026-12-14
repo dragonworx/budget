@@ -3,16 +3,19 @@
 The whole site (every user's streams, i.e. all tenants) runs as one Docker Compose stack:
 
 ```
-browser ──https──> caddy ──/api/*, /health──> api ×N (stateless) ──> db (Postgres 16, volume)
-                     └── everything else ──> /srv/web (Flutter build)
+browser ──https──> caddy ──/api/*, /powersync/*, /health──> api ×N (stateless) ──> db (Postgres 16, volume)
+                     └── everything else ──> /srv/web (Flutter build)        └──> powersync (opt-in) ──> db
 migrate (one-off) ──> db         (runs before api starts)
 ```
+
+Device sync (the `powersync` service) is off unless turned on; see [powersync.md](powersync.md#production-opt-in).
 
 | File | Purpose |
 |---|---|
 | `server/Dockerfile` | API image: `dart compile exe` → debian-slim with `/app/bin/server` and `/app/bin/migrate` + `migrations/`. |
 | `client/Dockerfile` | Builds the Flutter web app (same-origin API) and bakes it into a `caddy:2` image with `deploy/Caddyfile`. |
-| `deploy/docker-compose.prod.yml` | `db`, `migrate`, `api` (`API_REPLICAS`, default 2), `caddy`. |
+| `deploy/docker-compose.prod.yml` | `db`, `migrate`, `api` (`API_REPLICAS`, default 2), `caddy`; `powersync` with `COMPOSE_PROFILES=powersync`. |
+| `powersync/Dockerfile` | PowerSync Service image with `powersync/*.yaml` baked in (device sync, opt-in). |
 | `deploy/docker-compose.host.yml` | Override when the VPS already runs Caddy on the host. |
 | `deploy/caddy-host-snippet` | Site block for that host Caddy. |
 | `deploy/.env.prod.example` | Settings template → `deploy/.env.prod` (never commit). |
@@ -87,7 +90,8 @@ requires it); `PUBLIC_ORIGIN` must be the public https URL.
   roughly N× with N replicas. On SIGTERM a replica stops accepting, sends SSE clients a `reconnect`
   event, drains in-flight requests, then closes the stream. Logs are JSON lines with reqId/userId/ms.
 - **Scale**: `API_REPLICAS=4 docker compose ... up -d` (stateless; sessions live in Postgres).
-- **Real-time**: Caddy uses `flush_interval -1`, so `/api/live` (SSE) streams without buffering.
+- **Real-time**: Caddy uses `flush_interval -1`, so `/api/live` (SSE) and `/powersync/sync/stream`
+  (device sync) stream without buffering.
 - **Logs**: `docker compose -f deploy/docker-compose.prod.yml logs -f api caddy`.
 - **Upgrade**: `git pull && docker compose ... up -d --build`. `migrate` re-runs first and only applies
   new files; api replicas restart after it succeeds.

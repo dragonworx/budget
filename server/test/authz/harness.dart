@@ -6,6 +6,7 @@ import 'package:budget_server/auth/google_verifier.dart';
 import 'package:budget_server/auth/jwks_cache.dart';
 import 'package:budget_server/config.dart';
 import 'package:budget_server/db.dart';
+import 'package:budget_server/powersync/keys.dart';
 import 'package:postgres/postgres.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
@@ -21,8 +22,14 @@ typedef Res = ({int status, dynamic json, Map<String, String> headers});
 /// Users are `<name>@<domain>` and removed in [close].
 class Harness {
   Harness(this.domain,
-      {this.featureVariables = true, this.rateLimitPerMinute = 600});
+      {this.featureVariables = true,
+      this.rateLimitPerMinute = 600,
+      this.powersync = false});
   final String domain;
+
+  /// Device sync on: tokens are signed with [syncKeys] (the DB's key).
+  final bool powersync;
+  PowerSyncKeys? syncKeys;
 
   /// FEATURE_VARIABLES for this harness's server (spec 010).
   final bool featureVariables;
@@ -62,7 +69,13 @@ class Harness {
       featureVariables: featureVariables,
       rateLimitPerMinute: rateLimitPerMinute,
     );
+    if (powersync) {
+      syncKeys = PowerSyncKeys(conn!,
+          audience: config.powersyncAudience, ttl: config.powersyncTokenTtl);
+      await syncKeys!.init();
+    }
     h = buildHandler(conn!, config,
+        powersyncKeys: syncKeys,
         verifier: GoogleIdTokenVerifier(
             clientId: clientId,
             jwks: JwksCache(

@@ -27,6 +27,7 @@ dependencies:
   web: ^1.1.1
   flutter_svg: ^2.3.0
   clock: ^1.1.1
+  powersync: ^2.6.5
 
 dev_dependencies:
   flutter_test:

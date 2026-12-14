@@ -1,4 +1,5 @@
-# Production stack: Caddy -> api (N replicas) -> Postgres, plus a one-off migrate job.
+# Production stack: Caddy -> api (N replicas) -> Postgres, plus a one-off migrate job
+# (and the PowerSync Service with COMPOSE_PROFILES=powersync, docs/powersync.md).
 #   cp deploy/.env.prod.example deploy/.env.prod   # fill it in
 #   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.prod up -d --build
 # Host-Caddy variant: add -f deploy/docker-compose.host.yml (see docs/deploy.md).
@@ -22,6 +23,12 @@ x-api-env: &api-env
   DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
   API_HOST: 0.0.0.0
   API_PORT: "8080"
+  # Device sync (docs/powersync.md). Off while POWERSYNC_SERVICE_URL is empty;
+  # to turn on: COMPOSE_PROFILES=powersync, POWERSYNC_SERVICE_URL=
+  # http://powersync:8080 and both passwords (migrate creates the roles).
+  POWERSYNC_SERVICE_URL: ${POWERSYNC_SERVICE_URL:-}
+  POWERSYNC_SOURCE_PASSWORD: ${POWERSYNC_SOURCE_PASSWORD:-}
+  POWERSYNC_STORAGE_PASSWORD: ${POWERSYNC_STORAGE_PASSWORD:-}
 
 services:
   db:
@@ -69,6 +76,29 @@ services:
       timeout: 3s
       retries: 3
       start_period: 10s
+
+  # Device sync: replicates the app database into per-user buckets that
+  # browsers download through the api (/powersync/*). Only started with
+  # COMPOSE_PROFILES=powersync; needs wal_level=logical (docs/powersync.md).
+  # Defaults are empty, not required (`:?`): compose checks every service's
+  # variables, even those whose profile is off.
+  powersync:
+    image: ${POWERSYNC_IMAGE:-budget-powersync:latest}
+    build:
+      context: ../powersync
+      dockerfile: Dockerfile
+    profiles: ["powersync"]
+    restart: unless-stopped
+    environment:
+      PS_SOURCE_URI: postgresql://powersync_role:${POWERSYNC_SOURCE_PASSWORD:-}@db:5432/budget
+      PS_STORAGE_URI: postgresql://powersync_storage_user:${POWERSYNC_STORAGE_PASSWORD:-}@db:5432/powersync_storage
+      # Every api replica publishes the same keys (they live in Postgres).
+      PS_JWKS_URI: http://api:8080/api/powersync/jwks
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 15s
+    # Not published: only the api replicas reach it.
 
   caddy:
     image: ${WEB_IMAGE:-budget-web:latest}

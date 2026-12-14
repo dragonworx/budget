@@ -1,9 +1,29 @@
+# Local development services: Postgres (source of truth) and the PowerSync
+# Service (streams each signed-in person's rows into their browser's SQLite).
+#
+# `make dev` runs them in order: db -> migrations (which also provision the
+# PowerSync roles and storage database) -> powersync. Calling compose directly
+# also works once migrations have run at least once.
+#
+# Every password here is a development default. Production: deploy/vps/.
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    # Logical replication feeds the PowerSync Service.
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=10
+      - -c
+      - max_wal_senders=10
+      # A stopped PowerSync keeps its replication slot; cap the WAL it holds.
+      - -c
+      - max_slot_wal_keep_size=1GB
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5432}:5432"
     environment:
       POSTGRES_USER: budget
       POSTGRES_PASSWORD: budget
@@ -16,6 +36,37 @@ services:
       timeout: 5s
       retries: 15
       start_period: 5s
+
+  powersync:
+    image: journeyapps/powersync-service:1.31.1
+    restart: unless-stopped
+    command: ["start", "-r", "unified"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POWERSYNC_CONFIG_PATH: /config/service.yaml
+      # Roles and the storage database are created by `make migrate`
+      # (server/lib/powersync/provision.dart) from the same passwords.
+      PS_SOURCE_URI: postgresql://powersync_role:${POWERSYNC_SOURCE_PASSWORD:-powersync_dev}@db:5432/budget
+      PS_STORAGE_URI: postgresql://powersync_storage_user:${POWERSYNC_STORAGE_PASSWORD:-powersync_storage_dev}@db:5432/powersync_storage
+      # The Dart API on the host publishes the token signing keys.
+      PS_JWKS_URI: ${POWERSYNC_JWKS_URI:-http://host.docker.internal:8080/api/powersync/jwks}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${POWERSYNC_PORT:-8090}:8080"
+    volumes:
+      - ./powersync:/config:ro
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:8080/probes/liveness').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 3s
+      timeout: 3s
+      retries: 40
 
 volumes:
   budget_pgdata:

@@ -1,6 +1,7 @@
 # VPS production stack, pulled from GHCR. Lives at /opt/apps/budget/docker-compose.yml
 # (CI copies it there on every deploy). Secrets live in /opt/apps/budget/.env.
-# Images: ghcr.io/dragonworx/budget-api and budget-web (:latest or :<sha> via IMAGE_TAG).
+# Images: ghcr.io/dragonworx/budget-api, budget-web and budget-powersync (:latest or
+# :<sha> via IMAGE_TAG); powersync only runs with COMPOSE_PROFILES=powersync.
 # Web is served on 127.0.0.1:${WEB_PORT:-8081} (host Caddy) and on the external
 # docker network "caddy" as budget-web:80 (containerised Caddy).
 name: budget
@@ -22,6 +23,12 @@ x-api-env: &api-env
   DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
   API_HOST: 0.0.0.0
   API_PORT: "8080"
+  # Device sync (docs/powersync.md). Off while POWERSYNC_SERVICE_URL is empty;
+  # to turn on: COMPOSE_PROFILES=powersync, POWERSYNC_SERVICE_URL=
+  # http://powersync:8080 and both passwords (migrate creates the roles).
+  POWERSYNC_SERVICE_URL: ${POWERSYNC_SERVICE_URL:-}
+  POWERSYNC_SOURCE_PASSWORD: ${POWERSYNC_SOURCE_PASSWORD:-}
+  POWERSYNC_STORAGE_PASSWORD: ${POWERSYNC_STORAGE_PASSWORD:-}
 
 # One-shot DB snapshot around migrations (runs on every deploy):
 #   backups/<utc>-before.dump + .counts.txt before migrate, <utc>-after.counts.txt after.
@@ -131,6 +138,26 @@ services:
       timeout: 3s
       retries: 3
       start_period: 10s
+
+  # Device sync: replicates the app database into per-user buckets that
+  # browsers download through the api (/powersync/*). Only started with
+  # COMPOSE_PROFILES=powersync; needs wal_level=logical (docs/powersync.md).
+  # Defaults are empty, not required (`:?`): compose checks every service's
+  # variables, even those whose profile is off.
+  powersync:
+    image: ghcr.io/dragonworx/budget-powersync:${IMAGE_TAG:-latest}
+    profiles: ["powersync"]
+    restart: unless-stopped
+    environment:
+      PS_SOURCE_URI: postgresql://powersync_role:${POWERSYNC_SOURCE_PASSWORD:-}@db:5432/budget
+      PS_STORAGE_URI: postgresql://powersync_storage_user:${POWERSYNC_STORAGE_PASSWORD:-}@db:5432/powersync_storage
+      # Every api replica publishes the same keys (they live in Postgres).
+      PS_JWKS_URI: http://api:8080/api/powersync/jwks
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 15s
+    # Not published: only the api replicas reach it.
 
   web:
     image: ghcr.io/dragonworx/budget-web:${IMAGE_TAG:-latest}

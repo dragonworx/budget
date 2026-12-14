@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=https://unpkg.com/@powersync/service-schema@1.31.1/json-schema/powersync-config.json
+#
+# PowerSync Service configuration (self-hosted; dev and production).
+# Secrets come from PS_* environment variables; nothing sensitive lives here.
+# See docs/powersync.md.
+
+replication:
+  connections:
+    - type: postgresql
+      # The app database, read through logical replication (publication
+      # `powersync`, migration 040) as `powersync_role`, which may only SELECT
+      # the published tables. `migrate` creates the role.
+      uri: !env PS_SOURCE_URI
+      sslmode: disable # private Docker network only
+
+storage:
+  # Buckets live in their own database on the same Postgres server.
+  type: postgresql
+  uri: !env PS_STORAGE_URI
+  sslmode: disable
+
+port: 8080
+
+sync_config:
+  path: /config/sync-config.yaml
+
+client_auth:
+  # The Dart API signs short-lived RS256 tokens (server/lib/powersync/keys.dart)
+  # and publishes the public keys at /api/powersync/jwks.
+  jwks_uri: !env PS_JWKS_URI
+  # The API is on a private address (Docker network or host), which the
+  # service refuses by default.
+  block_local_jwks: false
+  audience: ['budget-powersync']
+
+healthcheck:
+  probes:
+    use_http: true
+
+telemetry:
+  disable_telemetry_sharing: true
+
+system:
+  logging:
+    level: info
+    format: text

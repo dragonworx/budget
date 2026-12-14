@@ -1,0 +1,63 @@
+# Sync Streams: what each signed-in person downloads into their browser's
+# SQLite database (client/lib/sync/sync_schema.dart mirrors these columns).
+#
+# A person gets every stream they own or that is shared with them, with its
+# categories, events (and their skipped / overridden occurrences) and
+# scenarios; their own variables and saved timeline views; and the share rows
+# that say their role (an owner also gets the shares of their streams).
+# Writes still go through the API, which checks them; this is read-only data.
+#
+# Tables without an `id` column get one built from their primary key. Joined
+# tables are never aliased: an alias renames the table the rows sync into.
+config:
+  edition: 3
+
+streams:
+  owned_streams:
+    auto_subscribe: true
+    with:
+      mine: SELECT id FROM streams WHERE owner_id = auth.user_id()
+    queries:
+      - SELECT * FROM streams WHERE id IN mine
+      - SELECT *, stream_id || ':' || user_id AS id FROM stream_shares WHERE stream_id IN mine
+      - SELECT * FROM categories WHERE stream_id IN mine
+      - SELECT * FROM events WHERE stream_id IN mine
+      - SELECT * FROM scenarios WHERE stream_id IN mine
+      - |
+        SELECT skipped_occurrences.*, skipped_occurrences.event_id || ':' || skipped_occurrences.date AS id
+          FROM skipped_occurrences
+          INNER JOIN events ON events.id = skipped_occurrences.event_id
+         WHERE events.stream_id IN mine
+      - |
+        SELECT occurrence_overrides.*, occurrence_overrides.event_id || ':' || occurrence_overrides.date AS id
+          FROM occurrence_overrides
+          INNER JOIN events ON events.id = occurrence_overrides.event_id
+         WHERE events.stream_id IN mine
+
+  shared_streams:
+    auto_subscribe: true
+    with:
+      shared: SELECT stream_id FROM stream_shares WHERE user_id = auth.user_id()
+    queries:
+      - SELECT * FROM streams WHERE id IN shared
+      - SELECT * FROM categories WHERE stream_id IN shared
+      - SELECT * FROM events WHERE stream_id IN shared
+      - SELECT * FROM scenarios WHERE stream_id IN shared
+      - |
+        SELECT skipped_occurrences.*, skipped_occurrences.event_id || ':' || skipped_occurrences.date AS id
+          FROM skipped_occurrences
+          INNER JOIN events ON events.id = skipped_occurrences.event_id
+         WHERE events.stream_id IN shared
+      - |
+        SELECT occurrence_overrides.*, occurrence_overrides.event_id || ':' || occurrence_overrides.date AS id
+          FROM occurrence_overrides
+          INNER JOIN events ON events.id = occurrence_overrides.event_id
+         WHERE events.stream_id IN shared
+
+  my_data:
+    auto_subscribe: true
+    queries:
+      # My role in streams shared with me (not the other members' rows).
+      - SELECT *, stream_id || ':' || user_id AS id FROM stream_shares WHERE user_id = auth.user_id()
+      - SELECT * FROM variables WHERE owner_id = auth.user_id()
+      - SELECT *, user_id || ':' || stream_id AS id FROM stream_views WHERE user_id = auth.user_id()

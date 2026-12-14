@@ -15,8 +15,24 @@ API_BASE_URL ?= http://localhost:$(API_PORT)
 # 3000 is often taken by bun/Next/etc.; override with: make dev WEB_PORT=3001
 WEB_PORT ?= 5080
 
+# Device sync (PowerSync, docs/powersync.md): on in development. The defaults
+# match docker-compose.yml; .env overrides them. Off: make dev POWERSYNC=0
+POWERSYNC ?= 1
+POWERSYNC_PORT ?= 8090
+ifeq ($(POWERSYNC),1)
+export POWERSYNC_SERVICE_URL ?= http://127.0.0.1:$(POWERSYNC_PORT)
+export POWERSYNC_SOURCE_PASSWORD ?= powersync_dev
+export POWERSYNC_STORAGE_PASSWORD ?= powersync_storage_dev
+export POWERSYNC_JWKS_URI ?= http://host.docker.internal:$(API_PORT)/api/powersync/jwks
+export POWERSYNC_PORT
+endif
+# Loads .env into a recipe's shell (it wins over the defaults above); with
+# POWERSYNC=0 the API and migrate see device sync as off.
+LOAD_ENV = set -a; [ -f .env ] && . ./.env; set +a; \
+	$(if $(filter 1,$(POWERSYNC)),,export POWERSYNC_SERVICE_URL=;)
+
 .PHONY: help up db-up down db-down db-reset db-logs \
-	server-deps client-deps migrate server client \
+	server-deps client-deps migrate server client powersync-up powersync-logs \
 	dev stop stop-api status wait-db ensure-dev-dir check-web-port
 
 help: ## List available targets
@@ -29,9 +45,11 @@ help: ## List available targets
 	@echo "  make server-deps    dart pub get in server/"
 	@echo "  make client-deps    flutter pub get in client/"
 	@echo "  make migrate        Run server migrations (server/bin/migrate.dart)"
+	@echo "  make powersync-up   Start the PowerSync Service (device sync) on :$(POWERSYNC_PORT)"
+	@echo "  make powersync-logs Follow PowerSync Service logs"
 	@echo "  make server         Migrate then start API on :$(API_PORT)"
 	@echo "  make client         Flutter web on :$(WEB_PORT)"
-	@echo "  make dev            DB + migrate + API (bg) + Flutter (fg)"
+	@echo "  make dev            DB + migrate + PowerSync + API (bg) + Flutter (fg)"
 	@echo "  make stop           Stop background API + docker compose stop"
 	@echo "  make stop-api       Stop background API only"
 	@echo "  make status         Show compose + server PID status"
@@ -40,6 +58,7 @@ help: ## List available targets
 	@echo "Persistence: Docker named volume budget_pgdata (survives make down/stop)."
 	@echo "API: $(API_BASE_URL)  |  Web: http://localhost:$(WEB_PORT)"
 	@echo "Override ports: make dev WEB_PORT=5081 API_PORT=8081"
+	@echo "Without device sync: make dev POWERSYNC=0"
 
 ensure-dev-dir:
 	@mkdir -p $(DEV_DIR)
@@ -85,6 +104,26 @@ db-reset: ## DESTRUCTIVE: wipe Postgres volume and recreate
 db-logs: ## Follow Postgres logs
 	@$(COMPOSE) logs -f $(DB_SERVICE)
 
+# --- Device sync ---
+# Needs `make migrate` first (publication, roles and storage database). The
+# app keeps working if this fails: devices show "waiting to sync".
+
+powersync-up: ## Start the PowerSync Service and wait until it is live
+	@if [ "$(POWERSYNC)" != 1 ]; then echo "Device sync off (POWERSYNC=0)."; exit 0; fi
+	@$(LOAD_ENV) $(COMPOSE) up -d powersync
+	@echo "Waiting for PowerSync on :$(POWERSYNC_PORT)..."
+	@for i in $$(seq 1 60); do \
+		if curl -fsS -o /dev/null http://127.0.0.1:$(POWERSYNC_PORT)/probes/liveness 2>/dev/null; then \
+			echo "PowerSync is live."; \
+			exit 0; \
+		fi; \
+		sleep 1; \
+	done; \
+	echo "WARNING: PowerSync is not live yet; see: make powersync-logs"
+
+powersync-logs: ## Follow PowerSync Service logs
+	@$(COMPOSE) logs -f powersync
+
 # --- Dependencies ---
 
 server-deps: ## dart pub get (tolerates missing server/)
@@ -120,7 +159,7 @@ migrate: ## Run DB migrations if migrate entrypoint exists
 		echo "server/ not found — skipping migrate."; \
 		exit 0; \
 	fi
-	@set -a; [ -f .env ] && . ./.env; set +a; \
+	@$(LOAD_ENV) \
 	if [ -f server/bin/migrate.dart ]; then \
 		echo "Running migrations: dart run bin/migrate.dart"; \
 		cd server && dart run bin/migrate.dart; \
@@ -136,13 +175,13 @@ migrate: ## Run DB migrations if migrate entrypoint exists
 
 # --- App processes ---
 
-server: up server-deps migrate ## Start API in foreground on :8080
+server: up server-deps migrate powersync-up ## Start API in foreground on :8080
 	@if [ ! -f server/bin/server.dart ]; then \
 		echo "ERROR: server/bin/server.dart not found."; \
 		echo "The API agent must create this entrypoint first."; \
 		exit 1; \
 	fi
-	@set -a; [ -f .env ] && . ./.env; set +a; \
+	@$(LOAD_ENV) \
 		cd server && dart run bin/server.dart
 
 client: client-deps check-web-port ## Start Flutter web (default :5080)
@@ -153,13 +192,13 @@ client: client-deps check-web-port ## Start Flutter web (default :5080)
 	@cd client && flutter run -d chrome --web-port=$(WEB_PORT) \
 		--dart-define=API_BASE_URL=$(API_BASE_URL)
 
-dev: ensure-dev-dir up server-deps migrate check-web-port ## DB + API (bg) + Flutter (fg)
+dev: ensure-dev-dir up server-deps migrate powersync-up check-web-port ## DB + PowerSync + API (bg) + Flutter (fg)
 	@if [ ! -f server/bin/server.dart ]; then \
 		echo "WARNING: server/bin/server.dart not found — API not started."; \
 		echo "Continuing without API. Add server/, then: make stop && make dev"; \
 	else \
 		$(MAKE) --no-print-directory stop-api; \
-		set -a; [ -f .env ] && . ./.env; set +a; \
+		$(LOAD_ENV) \
 		(cd server && exec dart run bin/server.dart > ../$(SERVER_LOG) 2>&1) & echo $$! > $(SERVER_PID); \
 		sleep 1; \
 		if kill -0 $$(cat $(SERVER_PID)) 2>/dev/null; then \

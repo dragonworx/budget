@@ -29,7 +29,8 @@
 		respond 404
 	}
 
-	@api path /api/* /health /ready
+	# /powersync/*: device sync, forwarded by the api to the PowerSync Service.
+	@api path /api/* /powersync/* /health /ready
 	handle @api {
 		reverse_proxy {
 			# Every api replica (Docker DNS returns one A record per replica).
@@ -40,15 +41,22 @@
 			lb_retries 2
 			health_uri /ready
 			health_interval 10s
-			# Stream SSE (/api/live) immediately.
+			# Stream SSE (/api/live) and sync (/powersync/sync/stream) immediately.
 			flush_interval -1
 		}
 	}
 
 	handle {
 		root * /srv/web
-		@immutable path /canvaskit/* *.wasm
+		@immutable {
+			path /canvaskit/* *.wasm
+			# Device sync's SQLite engine keeps one name across versions.
+			not path /sqlite3.wasm
+		}
 		header @immutable Cache-Control "public, max-age=31536000, immutable"
+		# It and its worker must match the app build: revalidate each load.
+		@syncdb path /sqlite3.wasm /powersync_db.worker.js
+		header @syncdb Cache-Control "no-cache"
 		# Flutter asset names are not content-hashed (brand SVGs, fonts,
 		# manifests): revalidate each load (cheap 304s) so a new build's
 		# assets show at once.

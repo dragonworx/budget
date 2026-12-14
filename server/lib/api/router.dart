@@ -26,6 +26,9 @@ import 'legacy_aliases.dart';
 import 'variables.dart';
 import '../domain/formulas.dart';
 import '../domain/variable_service.dart';
+import '../powersync/api.dart';
+import '../powersync/keys.dart';
+import '../powersync/proxy.dart';
 
 Handler buildHandler(Session base, Config config,
     {GoogleIdTokenVerifier? verifier,
@@ -34,7 +37,9 @@ Handler buildHandler(Session base, Config config,
     SessionStore? sessions,
     Log? log,
     Lifecycle? lifecycle,
-    Future<Map<String, Object?>> Function()? readiness}) {
+    Future<Map<String, Object?>> Function()? readiness,
+    PowerSyncKeys? powersyncKeys,
+    PowerSyncProxy? powersyncProxy}) {
   final conn = base is ScopedDb ? base : ScopedDb(base);
   final root = Router();
   log ??= Log();
@@ -91,6 +96,8 @@ Handler buildHandler(Session base, Config config,
   root.mount('/api/admin', buildAdminApi(conn, config, sessions).call);
   root.mount('/api/events', eventsRouter(conn).call);
   root.mount('/api/variables', buildVariablesApi(conn).call);
+  // Device sync (docs/powersync.md): tokens and the keys that verify them.
+  root.mount('/api/powersync', buildPowerSyncApi(config, powersyncKeys).call);
   final liveApi = buildLiveApi(conn, sessions, bus, settings: liveSettings);
   root.mount('/api/live', liveApi.call);
   // Deprecated: SSE lived at GET /api/events before the Streams/Events
@@ -104,6 +111,9 @@ Handler buildHandler(Session base, Config config,
       .addMiddleware(securityHeaders(hsts: config.secureCookies))
       .addMiddleware(corsMiddleware(config))
       .addMiddleware(lc.middleware())
+      // /powersync/* goes straight to the PowerSync Service (it checks the
+      // token itself); everything after this is the API's own pipeline.
+      .addMiddleware(powersyncProxy?.middleware() ?? _passThrough)
       .addMiddleware(noStoreApi())
       .addMiddleware(_errorMiddleware(log))
       .addMiddleware(rateLimitMiddleware(
@@ -117,6 +127,8 @@ Handler buildHandler(Session base, Config config,
           authzMiddleware(conn, featureVariables: config.featureVariables))
       .addHandler(root.call);
 }
+
+Handler _passThrough(Handler inner) => inner;
 
 Middleware _errorMiddleware(Log log) {
   return (Handler inner) {

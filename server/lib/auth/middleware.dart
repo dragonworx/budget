@@ -2,6 +2,7 @@ import 'package:shelf/shelf.dart';
 
 import '../api/json_helpers.dart';
 import '../config.dart';
+import '../powersync/api.dart' show powersyncJwksPath;
 import '../hardening/logging.dart';
 import '../repo/user_repo.dart';
 import 'session_store.dart';
@@ -62,10 +63,14 @@ String sessionCookieHeader(Config config, String token, {bool clear = false}) {
   return parts.join('; ');
 }
 
-bool _isPublic(String path) =>
+/// `/health`, sign-in and the PowerSync public keys: reachable without a
+/// session (everything else under `/api` answers 401 to anonymous callers).
+bool isPublicPath(String path) =>
     path == '/health' ||
     path.startsWith('/api/auth/') ||
-    path == '/api/auth';
+    path == '/api/auth' ||
+    // Public keys, fetched by the PowerSync Service.
+    path == powersyncJwksPath;
 
 bool _isApi(String path) => path == '/api' || path.startsWith('/api/');
 
@@ -82,7 +87,9 @@ Middleware corsMiddleware(Config config) {
             'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
         'access-control-allow-headers':
             'Origin,Content-Type,Accept,Authorization,Cache-Control,Pragma,'
-                'X-Requested-With,X-Client-Id,If-Match',
+                'X-Requested-With,X-Client-Id,If-Match,'
+                // The PowerSync SDK's client identification (/powersync/*).
+                'X-User-Agent',
         'access-control-max-age': '600',
       };
   return (inner) => (request) async {
@@ -133,7 +140,7 @@ Middleware authMiddleware(SessionStore sessions) {
           info = await sessions.lookup(token);
         }
         if (info == null) {
-          if (_isApi(path) && !_isPublic(path)) {
+          if (_isApi(path) && !isPublicPath(path)) {
             return jsonError(401, 'authentication required');
           }
           return inner(request);

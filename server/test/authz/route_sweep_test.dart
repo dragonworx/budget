@@ -4,6 +4,7 @@
 import 'dart:io';
 
 import 'package:budget_server/auth/authz.dart';
+import 'package:budget_server/auth/middleware.dart' show isPublicPath;
 import 'package:test/test.dart';
 
 import 'harness.dart';
@@ -29,6 +30,8 @@ const _mounts = {
   },
   'admin.dart': {'buildAdminApi': 'admin'},
   'live.dart': {'buildLiveApi': 'live'},
+  // Device sync's routes live with the rest of its server code.
+  'powersync/api.dart': {'buildPowerSyncApi': 'powersync'},
 };
 
 /// All `(METHOD, path-below-/api)` registered on routers in lib/api.
@@ -37,8 +40,14 @@ List<(String, String)> registeredRoutes() {
   final fnRe = RegExp(r'^(?:Router|void|Handler)\s+(\w+)\(', multiLine: true);
   final routeRe = RegExp(r"router\.(get|post|put|patch|delete)\(\s*'([^']*)'",
       multiLine: true);
-  for (final f in Directory('lib/api').listSync().whereType<File>()) {
-    final name = f.uri.pathSegments.last;
+  final files = [
+    ...Directory('lib/api').listSync().whereType<File>(),
+    File('lib/powersync/api.dart'),
+  ];
+  for (final f in files) {
+    final name = f.path.startsWith('lib/api/')
+        ? f.uri.pathSegments.last
+        : f.path.substring('lib/'.length);
     final src = f.readAsStringSync();
     if (!routeRe.hasMatch(src) || name == 'auth.dart') continue;
     final fns = _mounts[name];
@@ -102,7 +111,8 @@ void main() {
   });
 
   group('end-to-end sweep', () {
-    final h = Harness('sweep.authtest.example');
+    // Device sync on, so its routes answer as they do in production.
+    final h = Harness('sweep.authtest.example', powersync: true);
     setUpAll(() => h.open());
     tearDownAll(() => h.close());
 
@@ -141,7 +151,10 @@ void main() {
             ? null
             : <String, Object?>{};
         final anon = await h.call(p.method, path, body: body);
-        expect(anon.status, 401, reason: 'anonymous ${p.method} $path');
+        // Public on purpose (the sync service fetches the JWKS without a
+        // session); every other route needs one.
+        expect(anon.status, isPublicPath(path) ? 200 : 401,
+            reason: 'anonymous ${p.method} $path');
         final out = await h.call(p.method, path, as: 'outsider', body: body);
         final expected = switch (p.scope) {
           // The caller's own variables (spec 010): another owner's id is

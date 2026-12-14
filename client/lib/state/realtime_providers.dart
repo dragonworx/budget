@@ -12,9 +12,11 @@ import '../data/models.dart';
 import '../data/realtime_service.dart';
 import '../data/sharing.dart';
 import '../features/admin/admin_page.dart';
+import '../sync/device_sync.dart';
 import 'auth_providers.dart';
 import 'providers.dart';
 import 'stream_cleanup.dart';
+import 'sync_providers.dart';
 
 /// App-wide messenger so realtime notices show on any page.
 final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
@@ -289,6 +291,7 @@ class RealtimeDot extends ConsumerWidget {
         'Offline: changes from others won’t show until reconnected',
       ),
     };
+    final device = deviceSyncLabel(ref.watch(deviceSyncStateProvider));
     final dot = Container(
       key: ValueKey('rt-dot-${s.name}'),
       width: 8,
@@ -296,7 +299,7 @@ class RealtimeDot extends ConsumerWidget {
       decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
     return Tooltip(
-      message: label,
+      message: device == null ? label : '$label\n$device',
       child: Semantics(
         label: 'Sync ${s.name}',
         child: badge
@@ -316,4 +319,26 @@ bool ownedStreamShared(WidgetRef ref, BudgetStream stream) {
   final info = ref.watch(streamPeopleProvider(stream.id)).valueOrNull;
   if (info == null) return false;
   return info.streamShares.isNotEmpty || info.invites.any((i) => i.pending);
+}
+
+/// The device copy's state for the live dot's tooltip (null: no sync).
+String? deviceSyncLabel(DeviceSyncState s, {DateTime? now}) {
+  String ago(DateTime t) {
+    final d = (now ?? DateTime.now()).difference(t.toLocal());
+    if (d.inMinutes < 1) return 'just now';
+    if (d.inHours < 1) return '${d.inMinutes} min ago';
+    if (d.inDays < 1) return '${d.inHours} h ago';
+    return '${d.inDays} d ago';
+  }
+
+  final last = s.lastSyncedAt;
+  return switch (s.phase) {
+    DeviceSyncPhase.off || DeviceSyncPhase.disabled => null,
+    DeviceSyncPhase.connecting => 'This device: syncing…',
+    DeviceSyncPhase.live => 'This device: up to date',
+    DeviceSyncPhase.offline =>
+      last == null
+          ? 'This device: waiting to sync'
+          : 'This device: last synced ${ago(last)}',
+  };
 }
