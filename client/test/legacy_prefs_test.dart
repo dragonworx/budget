@@ -49,4 +49,19 @@ void main() {
     migrateLegacyLocalKeys();
     expect({for (final k in page.localKeys()) k: page.localGet(k)}, before);
   });
+
+  test('the date range keeps only its preset: old range keys are dropped', () {
+    const p = AppPrefs.prefix;
+    page.localSet('${p}timeline.dateRangePreset', 'daily');
+    page.localSet('${p}timeline.dateRangeCustomFrom', '2026-12-10');
+    page.localSet('${p}timeline.dateRangeCustomTo', '2026-12-10');
+    page.localSet('${p}timeline.dateRangeUnsynced', 'u1');
+
+    migrateLegacyLocalKeys();
+
+    expect(page.localGet('${p}timeline.dateRangePreset'), 'daily');
+    expect(page.localGet('${p}timeline.dateRangeCustomFrom'), isNull);
+    expect(page.localGet('${p}timeline.dateRangeCustomTo'), isNull);
+    expect(page.localGet('${p}timeline.dateRangeUnsynced'), isNull);
+  });
 }

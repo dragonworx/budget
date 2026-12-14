@@ -43,6 +43,15 @@ void migrateLegacyLocalKeys() {
   // The short-lived device-only "hidden events" list (now the event's own
   // include flag, the Events list's eye): dropped.
   page.localRemove('${AppPrefs.prefix}timeline.hiddenEvents');
+  // The date range now keeps only the dropdown's preset: the day / dates
+  // of a Daily or Custom range, and the server-sync marker, are dropped.
+  for (final key in const [
+    'timeline.dateRangeCustomFrom',
+    'timeline.dateRangeCustomTo',
+    'timeline.dateRangeUnsynced',
+  ]) {
+    page.localRemove('${AppPrefs.prefix}$key');
+  }
   for (final key in page.localKeys()) {
     if (!key.startsWith('budget') && !key.startsWith('budgie.')) continue;
     final renamed = legacyLocalKey(key);
@@ -71,18 +80,9 @@ abstract final class PrefKeys {
   /// Docked Events list width, logical px.
   static const dockedListWidth = 'timeline.dockedListWidth';
 
-  /// Shared timeline / charts / Events list date-range preset (enum name).
+  /// The date-range preset last picked from the dropdown (enum name),
+  /// shared by the timeline, charts and Events list.
   static const dateRangePreset = 'timeline.dateRangePreset';
-
-  /// Inclusive start of a Custom range (`YYYY-MM-DD`).
-  static const dateRangeCustomFrom = 'timeline.dateRangeCustomFrom';
-
-  /// Inclusive end of a Custom range (`YYYY-MM-DD`).
-  static const dateRangeCustomTo = 'timeline.dateRangeCustomTo';
-
-  /// The user id whose date-range change has not reached the server yet
-  /// (absent: the server has this browser's range).
-  static const dateRangeUnsynced = 'timeline.dateRangeUnsynced';
 
   /// Category charts: `pie` or `bar` (default pie).
   static const categoryChartMode = 'timeline.categoryChartMode';

@@ -165,6 +165,7 @@ class EventsPanel extends ConsumerStatefulWidget {
     this.onHoverEvent,
     this.rangeListenable,
     this.onRangeChanged,
+    this.onRangePicked,
     this.initialHighlightId,
     this.onMoved,
   });
@@ -173,9 +174,13 @@ class EventsPanel extends ConsumerStatefulWidget {
   /// that do not lift it).
   final ValueListenable<DateRange>? rangeListenable;
 
-  /// Picking a preset (or clearing the date filter) writes the shared
-  /// range. Null: the dropdown is display-only.
+  /// Daily's day arrows and clearing the date filter change the shared
+  /// range (shown, not remembered). Null: the dropdown is display-only.
   final ValueChanged<DateRange>? onRangeChanged;
+
+  /// A preset picked from the dropdown: the user's choice, remembered
+  /// across reloads. Null: a pick goes to [onRangeChanged].
+  final ValueChanged<DateRange>? onRangePicked;
 
   final BudgetStream stream;
 
@@ -1018,6 +1023,7 @@ class _EventsPanelState extends ConsumerState<EventsPanel> {
                   builder: (context, range, _) => DateRangePresetControl(
                     range: range,
                     onChanged: (r) => widget.onRangeChanged?.call(r),
+                    onPicked: widget.onRangePicked,
                   ),
                 ),
               ),

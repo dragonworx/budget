@@ -42,7 +42,6 @@ import '../planning/scenarios_panel.dart' show scenarioColor;
 import 'category_charts_sheet.dart';
 import 'category_totals.dart';
 import 'date_range.dart';
-import 'date_range_sync.dart';
 import 'selection_period.dart';
 import '../planning/goal_panel.dart';
 import '../planning/plan_panel.dart';
@@ -69,6 +68,11 @@ import 'view_units.dart';
 import 'zoom_level.dart';
 import 'occurrence_info.dart';
 import 'shortcuts_help.dart';
+
+/// The shared date range as last shown in this session (null: none yet).
+/// Lets a chart selection or a Daily day carry over to another stream's
+/// timeline; a reload starts again from the remembered dropdown pick.
+final _shownDateRangeProvider = StateProvider<DateRange?>((ref) => null);
 
 class TimelinePage extends ConsumerStatefulWidget {
   const TimelinePage({
@@ -230,7 +234,6 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
     _viewListenable.dispose();
     _dockAnim.dispose();
     _flushView(keepalive: true);
-    _rangeSync.dispose();
     final h = _hiddenHandle;
     if (h != null) page.offPageHidden(h);
     _viewAnim.dispose();
@@ -647,65 +650,44 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
   void initState() {
     super.initState();
     _viewRepo = ref.read(streamRepositoryProvider);
-    _rangeSync = DateRangeSync(
-      repo: ref.read(prefsRepositoryProvider),
-      userId: _userId,
-    );
-    _hiddenHandle = page.onPageHidden(() {
-      _flushView(keepalive: true);
-      _rangeSync.flush(keepalive: true);
-    });
+    _hiddenHandle = page.onPageHidden(() => _flushView(keepalive: true));
     final today = dateOnly(DateTime.now());
     _viewStart = addCalendarDays(today, -7);
     _dataFrom = addCalendarDays(_viewStart, -30);
     _dataTo = addCalendarDays(today, 120);
-    // This browser's copy now; the server's when it arrives.
-    _dateRange = _rangeSync.loadLocal();
+    // The range shown earlier in this session (another stream's page),
+    // else the preset last picked from the dropdown.
+    _dateRange = ref.read(_shownDateRangeProvider) ?? loadDateRange();
     _dateRangeListenable.value = _dateRange;
     if (!_dateRange.isAllTime) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _zoomToRange(_dateRange);
       });
     }
-    unawaited(_fetchDateRange());
-  }
-
-  /// The shared date range: this browser's copy plus the server's, which
-  /// outlives this browser's storage (see [DateRangeSync]).
-  late final DateRangeSync _rangeSync;
-
-  /// Shows the server's copy of the date range when it differs from this
-  /// browser's and the range was not changed here meanwhile; zooms to it
-  /// as a range restored at start does.
-  Future<void> _fetchDateRange() async {
-    final range = await _rangeSync.fetch();
-    if (!mounted || range == null || range == _dateRange) return;
-    _showDateRange(range);
-    if (range.isAllTime) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _dateRange == range) _zoomToRange(range);
-    });
   }
 
   DateRange _dateRange = DateRange.allTime;
   final _dateRangeListenable = ValueNotifier(DateRange.allTime);
 
-  /// Shared setter: drag / clear do not zoom; named presets and a
-  /// restored custom range do (All time never changes the zoom).
+  /// Shows [range] everywhere (timeline band, charts, Events list) until
+  /// the page is reloaded, without remembering it: chart selections,
+  /// Daily's day arrows and "Clear filter" come here. Drag / clear do not
+  /// zoom; a pick does (All time never changes the zoom).
   void _setDateRange(DateRange range, {bool zoom = false}) {
     if (range != _dateRange) {
-      _showDateRange(range);
-      _rangeSync.changed(range);
+      setState(() => _dateRange = range);
+      _dateRangeListenable.value = range;
+      ref.read(_shownDateRangeProvider.notifier).state = range;
+      _bumpCharts();
     }
     if (zoom && !range.isAllTime) _zoomToRange(range);
   }
 
-  /// Shows [range] everywhere (timeline band, charts, Events list) without
-  /// saving it.
-  void _showDateRange(DateRange range) {
-    setState(() => _dateRange = range);
-    _dateRangeListenable.value = range;
-    _bumpCharts();
+  /// A preset picked from a date-range dropdown: shown, and remembered as
+  /// the range a reload opens with.
+  void _pickDateRange(DateRange range) {
+    saveDateRangePreset(range.preset);
+    _setDateRange(range, zoom: !range.isAllTime);
   }
 
   void _onChartRangeChanged(DateRange range) =>
@@ -787,6 +769,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
         tick: _chartsTick,
         rangeOf: () => _dateRange,
         onRangeChanged: (r) => _setDateRange(r, zoom: !r.isAllTime),
+        onRangePicked: _pickDateRange,
         totalsOf: _chartsTotals,
         hasEvents: _chartsHasEvents,
       );
@@ -2607,6 +2590,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
     stream: stream,
     rangeListenable: _dateRangeListenable,
     onRangeChanged: (r) => _setDateRange(r, zoom: !r.isAllTime),
+    onRangePicked: _pickDateRange,
     skipsFor: _skipsFor,
     onClose: docked ? _toggleDock : null,
     initialHighlightId: _listHighlightId,

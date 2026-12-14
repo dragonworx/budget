@@ -171,122 +171,27 @@ DateTime _mondayOnOrBefore(DateTime day) =>
 DateTime _addCalendarDays(DateTime day, int days) =>
     DateTime(day.year, day.month, day.day + days);
 
-/// What is kept of a [DateRange] (this browser's local storage and the
-/// server's copy, `/api/prefs`): the preset's name, plus the inclusive
-/// dates of Custom and Daily (`YYYY-MM-DD`; Daily is one day). Relative
-/// presets keep no dates: they are worked out again when read.
-class StoredDateRange {
-  const StoredDateRange(this.preset, {this.from, this.to});
-
-  factory StoredDateRange.of(DateRange range) {
-    final keepDates =
-        (range.preset == DateRangePreset.custom ||
-            range.preset == DateRangePreset.daily) &&
-        range.start != null &&
-        range.end != null;
-    return keepDates
-        ? StoredDateRange(
-            range.preset,
-            from: formatDate(range.start!),
-            to: formatDate(range.end!),
-          )
-        : StoredDateRange(range.preset);
+/// Remember [preset] as the user's choice from the date-range dropdown
+/// (this browser only). Only a menu pick is remembered: chart selections,
+/// Daily's day arrows and "Clear filter" change what is shown until the
+/// next reload. Custom is never a menu item and cannot be remembered.
+void saveDateRangePreset(DateRangePreset preset, {AppPrefs prefs = appPrefs}) {
+  if (preset == DateRangePreset.custom) {
+    throw ArgumentError.value(preset, 'preset', 'is not a menu choice');
   }
-
-  final DateRangePreset preset;
-  final String? from;
-  final String? to;
-
-  /// The server's JSON (`{"preset", "from", "to"}`); null when missing or
-  /// not a known preset.
-  static StoredDateRange? fromJson(Object? json) {
-    if (json is! Map) return null;
-    final preset = DateRangePreset.tryParse(json['preset']?.toString());
-    if (preset == null) return null;
-    String? day(Object? v) => v is String && v.isNotEmpty ? v : null;
-    return StoredDateRange(
-      preset,
-      from: day(json['from']),
-      to: day(json['to']),
-    );
-  }
-
-  Map<String, Object?> toJson() => {
-    'preset': preset.name,
-    'from': from,
-    'to': to,
-  };
-
-  /// This browser's copy; null when nothing (or an unknown preset) is
-  /// stored.
-  static StoredDateRange? load({AppPrefs prefs = appPrefs}) {
-    final preset = DateRangePreset.tryParse(
-      prefs.getString(PrefKeys.dateRangePreset),
-    );
-    if (preset == null) return null;
-    return StoredDateRange(
-      preset,
-      from: prefs.getString(PrefKeys.dateRangeCustomFrom),
-      to: prefs.getString(PrefKeys.dateRangeCustomTo),
-    );
-  }
-
-  void save({AppPrefs prefs = appPrefs}) {
-    prefs.setString(PrefKeys.dateRangePreset, preset.name);
-    final f = from, t = to;
-    if (f != null && t != null) {
-      prefs.setString(PrefKeys.dateRangeCustomFrom, f);
-      prefs.setString(PrefKeys.dateRangeCustomTo, t);
-    } else {
-      prefs.remove(PrefKeys.dateRangeCustomFrom);
-      prefs.remove(PrefKeys.dateRangeCustomTo);
-    }
-  }
-
-  /// The range to show. Relative presets are recomputed from [now] (or
-  /// [clock.now]); Custom and Daily come back as their exact dates.
-  /// Unusable dates give All time, except Daily, which becomes today.
-  DateRange resolve({DateTime? now}) {
-    if (preset != DateRangePreset.custom && preset != DateRangePreset.daily) {
-      return DateRange.fromPreset(preset, now);
-    }
-    final fallback = preset == DateRangePreset.daily
-        ? DateRange.fromPreset(DateRangePreset.daily, now)
-        : DateRange.allTime;
-    final f = from, t = to;
-    if (f == null || t == null) return fallback;
-    try {
-      if (preset == DateRangePreset.daily) {
-        return DateRange.forDay(parseDate(f));
-      }
-      return DateRange.fromDates(parseDate(f), parseDate(t), now);
-    } on FormatException {
-      return fallback;
-    }
-  }
-
-  @override
-  bool operator ==(Object other) =>
-      other is StoredDateRange &&
-      other.preset == preset &&
-      other.from == from &&
-      other.to == to;
-
-  @override
-  int get hashCode => Object.hash(preset, from, to);
-
-  @override
-  String toString() => 'StoredDateRange(${toJson()})';
+  prefs.setString(PrefKeys.dateRangePreset, preset.name);
 }
 
-/// Persist [range] on this device. Relative presets store only the name;
-/// Custom and Daily also store their dates (Daily is one day).
-void saveDateRange(DateRange range, {AppPrefs prefs = appPrefs}) =>
-    StoredDateRange.of(range).save(prefs: prefs);
-
-/// Restore the last chosen preset. Relative presets are recomputed from
-/// [now] (or [clock.now]); a stored Custom or Daily range is restored as
-/// those exact dates. Invalid or missing storage is All time, except a
-/// Daily preset with no date, which becomes today.
-DateRange loadDateRange({AppPrefs prefs = appPrefs, DateTime? now}) =>
-    StoredDateRange.load(prefs: prefs)?.resolve(now: now) ?? DateRange.allTime;
+/// The remembered dropdown choice, worked out from [now] (or
+/// [clock.now]): Daily is today, This week the current week, and so on.
+/// Nothing remembered, or a value no longer offered (an old Custom),
+/// is All time.
+DateRange loadDateRange({AppPrefs prefs = appPrefs, DateTime? now}) {
+  final preset = DateRangePreset.tryParse(
+    prefs.getString(PrefKeys.dateRangePreset),
+  );
+  if (preset == null || preset == DateRangePreset.custom) {
+    return DateRange.allTime;
+  }
+  return DateRange.fromPreset(preset, now);
+}

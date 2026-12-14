@@ -17,11 +17,19 @@ class DateRangePresetControl extends StatelessWidget {
     super.key,
     required this.range,
     required this.onChanged,
+    this.onPicked,
     this.showDates = true,
   });
 
   final DateRange range;
+
+  /// Daily's previous / next / Today controls (and a menu pick when
+  /// [onPicked] is not set).
   final ValueChanged<DateRange> onChanged;
+
+  /// A preset chosen from the menu: the user's choice, which the owner
+  /// remembers. Falls back to [onChanged].
+  final ValueChanged<DateRange>? onPicked;
 
   /// When false, only the preset name is shown (no date suffix). Daily
   /// still shows its date on the navigation row.
@@ -72,7 +80,8 @@ class DateRangePresetControl extends StatelessWidget {
           menuChildren: [
             for (final p in DateRangePreset.menu)
               MenuItemButton(
-                onPressed: () => onChanged(DateRange.fromPreset(p)),
+                onPressed: () =>
+                    (onPicked ?? onChanged)(DateRange.fromPreset(p)),
                 trailingIcon: range.preset == p
                     ? const Icon(Icons.check_rounded, size: 18)
                     : null,

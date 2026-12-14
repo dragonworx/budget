@@ -123,11 +123,10 @@ void main() {
     });
   });
 
-  test('persistence: relative presets recompute; Custom dates do not', () {
+  test('persistence: the picked preset is remembered and worked out again', () {
     withClock(Clock.fixed(d(2026, 11, 26)), () {
-      saveDateRange(DateRange.fromPreset(DateRangePreset.thisMonth));
+      saveDateRangePreset(DateRangePreset.thisMonth);
       expect(appPrefs.getString(PrefKeys.dateRangePreset), 'thisMonth');
-      expect(appPrefs.getString(PrefKeys.dateRangeCustomFrom), isNull);
     });
     withClock(Clock.fixed(d(2026, 12, 5)), () {
       final r = loadDateRange();
@@ -136,31 +135,78 @@ void main() {
       expect(r.end, d(2026, 12, 31));
     });
 
-    withClock(Clock.fixed(d(2026, 11, 26)), () {
-      saveDateRange(DateRange.fromDates(d(2026, 9, 3), d(2026, 9, 10)));
-      expect(appPrefs.getString(PrefKeys.dateRangePreset), 'custom');
-    });
-    withClock(Clock.fixed(d(2026, 12, 5)), () {
-      final r = loadDateRange();
-      expect(r.preset, DateRangePreset.custom);
-      expect(r.start, d(2026, 9, 3));
-      expect(r.end, d(2026, 9, 10));
-    });
-
-    saveDateRange(DateRange.allTime);
+    saveDateRangePreset(DateRangePreset.allTime);
     expect(loadDateRange(), DateRange.allTime);
-    expect(appPrefs.getString(PrefKeys.dateRangeCustomFrom), isNull);
+  });
 
+  test('persistence: Daily reopens on today, whatever day was shown', () {
     withClock(Clock.fixed(d(2026, 11, 26)), () {
-      saveDateRange(DateRange.forDay(d(2026, 11, 10)));
+      saveDateRangePreset(DateRangePreset.daily);
       expect(appPrefs.getString(PrefKeys.dateRangePreset), 'daily');
-      expect(appPrefs.getString(PrefKeys.dateRangeCustomFrom), '2026-11-10');
     });
     withClock(Clock.fixed(d(2026, 12, 5)), () {
-      final r = loadDateRange();
-      expect(r.preset, DateRangePreset.daily);
-      expect(r.start, d(2026, 11, 10));
-      expect(r.end, d(2026, 11, 10));
+      expect(loadDateRange(), DateRange.forDay(d(2026, 12, 5)));
+    });
+  });
+
+  test('persistence: Custom is never remembered; an old one is All time', () {
+    expect(
+      () => saveDateRangePreset(DateRangePreset.custom),
+      throwsArgumentError,
+    );
+    // Stored by an earlier version (with its dates), or unreadable.
+    appPrefs.setString(PrefKeys.dateRangePreset, 'custom');
+    appPrefs.setString('timeline.dateRangeCustomFrom', '2026-09-03');
+    appPrefs.setString('timeline.dateRangeCustomTo', '2026-09-10');
+    expect(loadDateRange(), DateRange.allTime);
+    appPrefs.setString(PrefKeys.dateRangePreset, 'someday');
+    expect(loadDateRange(), DateRange.allTime);
+    appPrefs.remove(PrefKeys.dateRangePreset);
+    expect(loadDateRange(), DateRange.allTime);
+  });
+
+  testWidgets('a menu pick goes to onPicked; the Daily arrows to onChanged', (
+    tester,
+  ) async {
+    await withClock(Clock.fixed(d(2026, 11, 26)), () async {
+      DateRange range = DateRange.allTime;
+      final picked = <DateRange>[];
+      final changed = <DateRange>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => DateRangePresetControl(
+                range: range,
+                onChanged: (r) => setState(() {
+                  changed.add(r);
+                  range = r;
+                }),
+                onPicked: (r) => setState(() {
+                  picked.add(r);
+                  range = r;
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('date-range-preset')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Daily').last);
+      await tester.pumpAndSettle();
+      expect(picked, [DateRange.forDay(d(2026, 11, 26))]);
+      expect(changed, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('date-range-prev-day')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('date-range-today')));
+      await tester.pumpAndSettle();
+      expect(changed, [
+        DateRange.forDay(d(2026, 11, 25)),
+        DateRange.forDay(d(2026, 11, 26)),
+      ]);
+      expect(picked, hasLength(1));
     });
   });
 

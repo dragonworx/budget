@@ -232,6 +232,7 @@ void main() {
     List<BudgetEvent>? items,
     Role role = Role.owner,
     ValueChanged<DateRange>? onChanged,
+    ValueChanged<DateRange>? onPicked,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -255,6 +256,7 @@ void main() {
               stream: stream,
               rangeListenable: range,
               onRangeChanged: onChanged ?? (r) => range.value = r,
+              onRangePicked: onPicked,
               skipsFor: (_) => const {},
               onPanelClosed: (_) {},
               onChanged: () {},
@@ -450,26 +452,28 @@ void main() {
     });
   });
 
-  testWidgets('Daily persists across a reload', (tester) async {
+  testWidgets('Daily reopens on today after a reload, not the day shown', (
+    tester,
+  ) async {
     await withClock(Clock.fixed(_today), () async {
-      saveDateRange(DateRange.forDay(DateTime(2026, 11, 25)));
+      saveDateRangePreset(DateRangePreset.daily);
       final range = ValueNotifier(loadDateRange());
       addTearDown(range.dispose);
       await pumpPanel(tester, size: const Size(390, 844), range: range);
-      expect(find.text('Daily'), findsWidgets);
+      // Back a day: shown, not remembered.
+      await tester.tap(find.byKey(const ValueKey('date-range-prev-day')));
+      await tester.pumpAndSettle();
       expect(find.text('Wed 25 Nov 2026'), findsOneWidget);
       expect(find.text('Wednesday once'), findsOneWidget);
-      expect(find.text('Thursday once'), findsNothing);
 
       // A fresh widget tree, as after a reload, reads the same prefs.
       final reloaded = ValueNotifier(loadDateRange());
       addTearDown(reloaded.dispose);
       await pumpPanel(tester, size: const Size(390, 844), range: reloaded);
-      expect(reloaded.value.preset, DateRangePreset.daily);
-      expect(reloaded.value.start, DateTime(2026, 11, 25));
+      expect(reloaded.value, DateRange.forDay(_today));
       expect(find.text('Daily'), findsWidgets);
-      expect(find.text('Wed 25 Nov 2026'), findsOneWidget);
-      expect(find.text('Wednesday once'), findsOneWidget);
+      expect(find.text('Today · Thu 26 Nov 2026'), findsOneWidget);
+      expect(find.text('Thursday once'), findsOneWidget);
     });
   });
 
@@ -484,10 +488,10 @@ void main() {
         tester,
         size: const Size(390, 844),
         range: range,
-        onChanged: (r) {
+        onPicked: (r) {
           got = r;
           range.value = r;
-          saveDateRange(r);
+          saveDateRangePreset(r.preset);
         },
       );
       await tester.tap(find.byKey(const ValueKey('date-range-preset')));

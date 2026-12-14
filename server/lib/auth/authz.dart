@@ -209,9 +209,6 @@ const policies = <Policy>[
   Policy('DELETE', 'variables/:v', Scope.auth, event: 'variable.deleted'),
   Policy('GET', 'variables/:v/usages', Scope.auth),
   Policy('POST', 'variables/:v/preview', Scope.auth),
-  // The caller's own preferences (no event: not audited/broadcast).
-  Policy('GET', 'prefs', Scope.auth),
-  Policy('PUT', 'prefs/date-range', Scope.auth),
   // Invites
   Policy('GET', 'invites', Scope.auth),
   Policy('POST', 'invites/preview', Scope.auth),

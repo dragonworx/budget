@@ -22,10 +22,6 @@ final streamRepositoryProvider = Provider<StreamRepository>((ref) {
   return StreamRepository(ref.watch(apiClientProvider));
 });
 
-final prefsRepositoryProvider = Provider<PrefsRepository>((ref) {
-  return PrefsRepository(ref.watch(apiClientProvider));
-});
-
 final eventRepositoryProvider = Provider<EventRepository>((ref) {
   return EventRepository(ref.watch(apiClientProvider));
 });

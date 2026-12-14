@@ -19,6 +19,7 @@ Future<void> showCategoryCharts({
   required ValueNotifier<int> tick,
   required DateRange Function() rangeOf,
   required ValueChanged<DateRange> onRangeChanged,
+  ValueChanged<DateRange>? onRangePicked,
   required CategoryTotals Function() totalsOf,
   required bool Function() hasEvents,
 }) {
@@ -28,6 +29,7 @@ Future<void> showCategoryCharts({
     builder: (_, _, _) => CategoryChartsView(
       range: rangeOf(),
       onRangeChanged: onRangeChanged,
+      onRangePicked: onRangePicked,
       totals: totalsOf(),
       hasEvents: hasEvents(),
       onClose: () => Navigator.of(ctx).maybePop(),
@@ -66,6 +68,7 @@ class CategoryChartsView extends StatefulWidget {
     super.key,
     required this.range,
     required this.onRangeChanged,
+    this.onRangePicked,
     required this.totals,
     required this.hasEvents,
     required this.onClose,
@@ -73,7 +76,13 @@ class CategoryChartsView extends StatefulWidget {
   });
 
   final DateRange range;
+
+  /// Daily's day arrows: shown, not remembered.
   final ValueChanged<DateRange> onRangeChanged;
+
+  /// A preset picked from the dropdown (remembered). Null: a pick goes to
+  /// [onRangeChanged].
+  final ValueChanged<DateRange>? onRangePicked;
   final CategoryTotals totals;
   final bool hasEvents;
   final VoidCallback onClose;
@@ -193,6 +202,7 @@ class _CategoryChartsViewState extends State<CategoryChartsView> {
                 child: DateRangePresetControl(
                   range: widget.range,
                   onChanged: widget.onRangeChanged,
+                  onPicked: widget.onRangePicked,
                 ),
               ),
               const SizedBox(width: 8),
