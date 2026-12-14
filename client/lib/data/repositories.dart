@@ -3,6 +3,7 @@ import 'package:decimal/decimal.dart';
 import 'api_client.dart';
 import '../features/planning/goal_models.dart';
 import '../features/timeline/perf_hud.dart';
+import '../features/timeline/date_range.dart';
 import '../features/timeline/saved_view.dart';
 import 'models.dart';
 import 'category_tree.dart';
@@ -13,6 +14,33 @@ class StreamList {
   const StreamList(this.streams, {this.lastStreamId});
   final List<BudgetStream> streams;
   final String? lastStreamId;
+}
+
+/// `/api/prefs`: my own preferences, kept on the server so they outlive
+/// this browser's local storage (which a browser may clear).
+class PrefsRepository {
+  PrefsRepository(this._api);
+
+  final ApiClient _api;
+
+  /// My saved date range (null: never saved).
+  Future<StoredDateRange?> loadDateRange() async {
+    final data = await _api.get('/api/prefs');
+    return data is Map ? StoredDateRange.fromJson(data['dateRange']) : null;
+  }
+
+  /// Saves my date range. [keepalive]: the page may be going away (hide /
+  /// unload), so the request must outlive it (fire and forget).
+  Future<void> saveDateRange(
+    StoredDateRange range, {
+    bool keepalive = false,
+  }) async {
+    if (keepalive) {
+      _api.putKeepalive('/api/prefs/date-range', range.toJson());
+      return;
+    }
+    await _api.put('/api/prefs/date-range', body: range.toJson());
+  }
 }
 
 class StreamRepository {

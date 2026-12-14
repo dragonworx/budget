@@ -80,6 +80,10 @@ abstract final class PrefKeys {
   /// Inclusive end of a Custom range (`YYYY-MM-DD`).
   static const dateRangeCustomTo = 'timeline.dateRangeCustomTo';
 
+  /// The user id whose date-range change has not reached the server yet
+  /// (absent: the server has this browser's range).
+  static const dateRangeUnsynced = 'timeline.dateRangeUnsynced';
+
   /// Category charts: `pie` or `bar` (default pie).
   static const categoryChartMode = 'timeline.categoryChartMode';
 }

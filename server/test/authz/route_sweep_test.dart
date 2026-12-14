@@ -29,6 +29,7 @@ const _mounts = {
     'buildInvitesApi': 'invites',
   },
   'admin.dart': {'buildAdminApi': 'admin'},
+  'prefs.dart': {'buildPrefsApi': 'prefs'},
   'live.dart': {'buildLiveApi': 'live'},
   // Device sync's routes live with the rest of its server code.
   'powersync/api.dart': {'buildPowerSyncApi': 'powersync'},
@@ -103,7 +104,9 @@ void main() {
           // Each member's own saved timeline view, likewise.
           p.path.endsWith('/view') ||
           // The caller's own home-list order (owned and shared).
-          p.path == 'streams/reorder';
+          p.path == 'streams/reorder' ||
+          // The caller's own preferences (e.g. the date range).
+          p.path.startsWith('prefs/');
       if (mutating && !computeOnly) {
         expect(p.event, isNotNull, reason: '${p.method} ${p.path}');
       }

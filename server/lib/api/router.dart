@@ -24,6 +24,7 @@ import 'json_helpers.dart';
 import 'events.dart';
 import 'legacy_aliases.dart';
 import 'variables.dart';
+import 'prefs.dart';
 import '../domain/formulas.dart';
 import '../domain/variable_service.dart';
 import '../powersync/api.dart';
@@ -96,6 +97,7 @@ Handler buildHandler(Session base, Config config,
   root.mount('/api/admin', buildAdminApi(conn, config, sessions).call);
   root.mount('/api/events', eventsRouter(conn).call);
   root.mount('/api/variables', buildVariablesApi(conn).call);
+  root.mount('/api/prefs', buildPrefsApi(conn).call);
   // Device sync (docs/powersync.md): tokens and the keys that verify them.
   root.mount('/api/powersync', buildPowerSyncApi(config, powersyncKeys).call);
   final liveApi = buildLiveApi(conn, sessions, bus, settings: liveSettings);

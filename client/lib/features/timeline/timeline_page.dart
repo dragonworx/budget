@@ -42,6 +42,7 @@ import '../planning/scenarios_panel.dart' show scenarioColor;
 import 'category_charts_sheet.dart';
 import 'category_totals.dart';
 import 'date_range.dart';
+import 'date_range_sync.dart';
 import 'selection_period.dart';
 import '../planning/goal_panel.dart';
 import '../planning/plan_panel.dart';
@@ -229,6 +230,7 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
     _viewListenable.dispose();
     _dockAnim.dispose();
     _flushView(keepalive: true);
+    _rangeSync.dispose();
     final h = _hiddenHandle;
     if (h != null) page.offPageHidden(h);
     _viewAnim.dispose();
@@ -645,18 +647,44 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
   void initState() {
     super.initState();
     _viewRepo = ref.read(streamRepositoryProvider);
-    _hiddenHandle = page.onPageHidden(() => _flushView(keepalive: true));
+    _rangeSync = DateRangeSync(
+      repo: ref.read(prefsRepositoryProvider),
+      userId: _userId,
+    );
+    _hiddenHandle = page.onPageHidden(() {
+      _flushView(keepalive: true);
+      _rangeSync.flush(keepalive: true);
+    });
     final today = dateOnly(DateTime.now());
     _viewStart = addCalendarDays(today, -7);
     _dataFrom = addCalendarDays(_viewStart, -30);
     _dataTo = addCalendarDays(today, 120);
-    _dateRange = loadDateRange();
+    // This browser's copy now; the server's when it arrives.
+    _dateRange = _rangeSync.loadLocal();
     _dateRangeListenable.value = _dateRange;
     if (!_dateRange.isAllTime) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _zoomToRange(_dateRange);
       });
     }
+    unawaited(_fetchDateRange());
+  }
+
+  /// The shared date range: this browser's copy plus the server's, which
+  /// outlives this browser's storage (see [DateRangeSync]).
+  late final DateRangeSync _rangeSync;
+
+  /// Shows the server's copy of the date range when it differs from this
+  /// browser's and the range was not changed here meanwhile; zooms to it
+  /// as a range restored at start does.
+  Future<void> _fetchDateRange() async {
+    final range = await _rangeSync.fetch();
+    if (!mounted || range == null || range == _dateRange) return;
+    _showDateRange(range);
+    if (range.isAllTime) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _dateRange == range) _zoomToRange(range);
+    });
   }
 
   DateRange _dateRange = DateRange.allTime;
@@ -666,12 +694,18 @@ class _TimelinePageState extends ConsumerState<TimelinePage>
   /// restored custom range do (All time never changes the zoom).
   void _setDateRange(DateRange range, {bool zoom = false}) {
     if (range != _dateRange) {
-      setState(() => _dateRange = range);
-      _dateRangeListenable.value = range;
-      saveDateRange(range);
-      _bumpCharts();
+      _showDateRange(range);
+      _rangeSync.changed(range);
     }
     if (zoom && !range.isAllTime) _zoomToRange(range);
+  }
+
+  /// Shows [range] everywhere (timeline band, charts, Events list) without
+  /// saving it.
+  void _showDateRange(DateRange range) {
+    setState(() => _dateRange = range);
+    _dateRangeListenable.value = range;
+    _bumpCharts();
   }
 
   void _onChartRangeChanged(DateRange range) =>

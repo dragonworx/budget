@@ -1,7 +1,9 @@
 // DEV-17: Move to… on a Transactions row, confirmation, and the move call.
+// The row's ⋮ menu: Edit, Move to…, Delete.
 import 'package:budget_client/data/api_client.dart';
 import 'package:budget_client/data/models.dart';
 import 'package:budget_client/data/repositories.dart';
+import 'package:budget_client/features/events/event_editor.dart';
 import 'package:budget_client/features/events/events_panel.dart';
 import 'package:budget_client/widgets/stream_icon.dart';
 import 'package:budget_client/state/providers.dart';
@@ -79,10 +81,13 @@ class _EventRepo extends EventRepository {
   _EventRepo(this.items) : super(ApiClient());
   List<BudgetEvent> items;
   final moves = <(String, String)>[];
+  final deleted = <String>[];
 
   @override
-  Future<List<BudgetEvent>> listForStream(String streamId) async =>
-      [for (final t in items) if (t.streamId == streamId) t];
+  Future<List<BudgetEvent>> listForStream(String streamId) async => [
+    for (final t in items)
+      if (t.streamId == streamId) t,
+  ];
 
   @override
   Future<BudgetEvent> move(String id, String streamId, {int? version}) async {
@@ -95,6 +100,7 @@ class _EventRepo extends EventRepository {
 
   @override
   Future<void> delete(String id) async {
+    deleted.add(id);
     items.removeWhere((t) => t.id == id);
   }
 }
@@ -194,7 +200,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('row-move-to-rent-savings')));
     await tester.pumpAndSettle();
     expect(find.textContaining('whole series'), findsNothing);
-    expect(find.textContaining('same date, amount, category and label'), findsOneWidget);
+    expect(
+      find.textContaining('same date, amount, category and label'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Move to… is disabled for a transfer', (tester) async {
@@ -225,5 +234,53 @@ void main() {
     await tester.tap(_menu('rent'), kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
     expect(find.text('Move to…'), findsOneWidget);
+  });
+
+  /// The ⋮ menu's items, top to bottom.
+  List<String> menuItems(WidgetTester tester) {
+    final items = <(double, String)>[
+      for (final b in tester.widgetList<MenuItemButton>(
+        find.byType(MenuItemButton),
+      ))
+        (tester.getTopLeft(find.byWidget(b)).dy, (b.child! as Text).data!),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    return [for (final i in items) i.$2];
+  }
+
+  for (final (label, size) in [
+    ('phone', const Size(412, 915)),
+    ('desktop', const Size(1200, 800)),
+  ]) {
+    testWidgets('$label: the menu has Edit, Move to…, Delete', (tester) async {
+      await _pump(tester, size: size);
+      await tester.tap(_menu('rent'));
+      await tester.pumpAndSettle();
+      expect(menuItems(tester), ['Edit', 'Move to…', 'Delete']);
+    });
+  }
+
+  testWidgets('Edit opens the event in the editor', (tester) async {
+    await _pump(tester);
+    expect(find.byType(EventEditor), findsNothing);
+    await tester.tap(_menu('rent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('row-edit-rent')));
+    await tester.pumpAndSettle();
+    final editor = tester.widget<EventEditor>(find.byType(EventEditor));
+    expect(editor.existing?.id, 'rent');
+    expect(find.byType(MenuItemButton), findsNothing);
+  });
+
+  testWidgets('Delete in the desktop menu deletes the event', (tester) async {
+    final (repo, _) = await _pump(tester, size: const Size(1200, 800));
+    await tester.tap(_menu('rent'), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('row-menu-delete-rent')));
+    await tester.pumpAndSettle();
+    expect(repo.deleted, ['rent']);
+    expect(find.text('Undo'), findsOneWidget);
+    // Let the Undo offer run out.
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
   });
 }

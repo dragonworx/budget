@@ -1541,8 +1541,8 @@ class _TxRow extends StatelessWidget {
                       ),
                       const SizedBox(width: 10),
                       Expanded(child: _lines(context, t, name, amount, credit)),
-                      // Editors: Move to… (and on touch, Delete) in a ⋮
-                      // menu. A mouse also keeps a one-click delete icon.
+                      // Editors: Edit, Move to… and Delete in a ⋮ menu. A
+                      // mouse also keeps a one-click delete icon.
                       if (readOnly)
                         const SizedBox(width: 4)
                       else ...[
@@ -1554,6 +1554,7 @@ class _TxRow extends StatelessWidget {
                             name: name,
                             touch: touch,
                             moveTargets: moveTargets,
+                            onEdit: onTap,
                             onMoveTo: onMoveTo,
                             onDelete: onDelete,
                           ),
@@ -1912,15 +1913,17 @@ class _TxRow extends StatelessWidget {
   }
 }
 
-/// Overflow menu for a Transactions row. "Move to…" drills into the
-/// destination list in the same menu so it stays on-screen on a phone
-/// (a cascading [SubmenuButton] opens off the right edge).
+/// Overflow menu for a Transactions row: Edit, Move to…, Delete.
+/// "Move to…" drills into the destination list in the same menu so it
+/// stays on-screen on a phone (a cascading [SubmenuButton] opens off the
+/// right edge).
 class _RowMoveMenu extends StatefulWidget {
   const _RowMoveMenu({
     required this.event,
     required this.name,
     required this.touch,
     required this.moveTargets,
+    required this.onEdit,
     required this.onMoveTo,
     required this.onDelete,
   });
@@ -1929,6 +1932,9 @@ class _RowMoveMenu extends StatefulWidget {
   final String name;
   final bool touch;
   final List<BudgetStream> moveTargets;
+
+  /// Opens the event's editor (as tapping the row does).
+  final VoidCallback onEdit;
   final ValueChanged<BudgetStream> onMoveTo;
   final VoidCallback onDelete;
 
@@ -1984,17 +1990,26 @@ class _RowMoveMenuState extends State<_RowMoveMenu> {
               child: Text(a.name),
             ),
         ] else ...[
+          MenuItemButton(
+            key: ValueKey('row-edit-${t.id}'),
+            leadingIcon: const Icon(Icons.edit_outlined),
+            onPressed: widget.onEdit,
+            child: const Text('Edit'),
+          ),
           _rootMoveItem(iconColor),
-          if (widget.touch)
-            MenuItemButton(
-              key: ValueKey('row-delete-${t.id}'),
-              leadingIcon: Icon(
-                Icons.delete_outline_rounded,
-                color: AppTheme.debitColor,
-              ),
-              onPressed: widget.onDelete,
-              child: const Text('Delete'),
+          MenuItemButton(
+            // A mouse row also has a one-click delete icon, which keeps
+            // the `row-delete-` key.
+            key: ValueKey(
+              widget.touch ? 'row-delete-${t.id}' : 'row-menu-delete-${t.id}',
             ),
+            leadingIcon: Icon(
+              Icons.delete_outline_rounded,
+              color: AppTheme.debitColor,
+            ),
+            onPressed: widget.onDelete,
+            child: const Text('Delete'),
+          ),
         ],
       ],
       builder: (context, controller, _) => IconButton(
